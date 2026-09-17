@@ -11,11 +11,7 @@ func configure_for_player_count(player_count: int) -> void:
 
 
 func deal(piece_count: int, player_order: Array[int]) -> Dictionary:
-	var rng := RandomNumberGenerator.new()
-	if rng_seed >= 0:
-		rng.seed = rng_seed
-	else:
-		rng.randomize()
+	var rng := _create_rng(0)
 
 	var shuffled_piece_ids: Array[int] = []
 	for piece_id in piece_count:
@@ -35,6 +31,38 @@ func deal(piece_count: int, player_order: Array[int]) -> Dictionary:
 
 	piece_well = shuffled_piece_ids.slice(next_piece_index)
 	return generated_trays
+
+
+func choose_starting_player(player_order: Array[int], piece_definitions: Array[Array]) -> int:
+	if player_order.is_empty() or piece_definitions.is_empty():
+		return -1
+	if player_order.size() == 1:
+		return player_order[0]
+
+	# This mirrors the physical rule: everybody draws, the highest-value tile
+	# starts, ties draw again, and all starting-draw tiles return to the well.
+	var draw_pool: Array[int] = []
+	for piece_id in piece_definitions.size():
+		draw_pool.append(piece_id)
+	_shuffle_ids(draw_pool, _create_rng(10_007))
+	var next_draw_index := 0
+	var tied_players: Array[int] = player_order.duplicate()
+	while tied_players.size() > 1 and next_draw_index + tied_players.size() <= draw_pool.size():
+		var best_value := -1
+		var next_tie: Array[int] = []
+		for peer_id in tied_players:
+			var piece_id := draw_pool[next_draw_index]
+			next_draw_index += 1
+			var tile_value := 0
+			for number in piece_definitions[piece_id]:
+				tile_value += int(number)
+			if tile_value > best_value:
+				best_value = tile_value
+				next_tie = [peer_id]
+			elif tile_value == best_value:
+				next_tie.append(peer_id)
+		tied_players = next_tie
+	return tied_players[0] if not tied_players.is_empty() else player_order[0]
 
 
 func clear() -> void:
@@ -57,3 +85,12 @@ func _shuffle_ids(piece_ids: Array[int], rng: RandomNumberGenerator) -> void:
 		var temporary_id := piece_ids[index]
 		piece_ids[index] = piece_ids[swap_index]
 		piece_ids[swap_index] = temporary_id
+
+
+func _create_rng(seed_offset: int) -> RandomNumberGenerator:
+	var rng := RandomNumberGenerator.new()
+	if rng_seed >= 0:
+		rng.seed = rng_seed + seed_offset
+	else:
+		rng.randomize()
+	return rng

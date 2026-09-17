@@ -12,7 +12,9 @@ func _run() -> void:
 	root.add_child(main)
 	await process_frame
 	main.network_port = 29745
-	main.dealer.rng_seed = 12345
+	# Seed 0 makes the host win the separate starting-player draw while keeping
+	# the host/client smoke-test sequence deterministic.
+	main.dealer.rng_seed = 0
 	main.name_edit.text = "Host"
 	main.address_edit.text = "127.0.0.1"
 	main._host_lobby()

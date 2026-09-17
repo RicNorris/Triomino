@@ -34,7 +34,7 @@ signal placement_received(
 	scores: Dictionary,
 	next_turn: int
 )
-signal winner_received(winner_peer_id: int, wins: Dictionary)
+signal match_ended_received(result: Dictionary)
 signal player_state_received(
 	players: Dictionary,
 	player_order: Array[int],
@@ -150,8 +150,8 @@ func broadcast_placement(
 	)
 
 
-func broadcast_winner(winner_peer_id: int, wins: Dictionary) -> void:
-	_sync_winner.rpc(winner_peer_id, wins)
+func broadcast_match_ended(result: Dictionary) -> void:
+	_sync_match_ended.rpc(result)
 
 
 func broadcast_player_state(
@@ -245,8 +245,8 @@ func _sync_placement(
 
 
 @rpc("authority", "call_local", "reliable")
-func _sync_winner(winner_peer_id: int, wins: Dictionary) -> void:
-	winner_received.emit(winner_peer_id, wins)
+func _sync_match_ended(result: Dictionary) -> void:
+	match_ended_received.emit(result)
 
 
 @rpc("authority", "call_local", "reliable")

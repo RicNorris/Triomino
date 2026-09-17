@@ -19,7 +19,22 @@ func _run() -> void:
 	_expect(main.scoring.draw_penalty(0) == 0, "No draw should have no penalty")
 	_expect(main.scoring.draw_penalty(1) == 5, "The first draw should cost 5 points")
 	_expect(main.scoring.draw_penalty(2) == 10, "The second draw should bring the penalty to 10 points")
-	_expect(main.scoring.draw_penalty(3) == 25, "Three unsuccessful draws should cost 25 points")
+	_expect(main.scoring.draw_penalty(3) == 15, "A successful play after three draws should cost 15 points")
+	_expect(main.scoring.draw_penalty(3, true) == 25, "Three unsuccessful draws should cost 25 points")
+	var third_draw_play: Dictionary = main.scoring.placement_score(numbers, {}, 3)
+	_expect(third_draw_play.total == -9, "Playing the 1-2-3 after a third draw should score 6 minus 15")
+
+	var finishing_values := {1: 0, 2: 6, 3: 9}
+	_expect(
+		main.scoring.finishing_adjustment(1, finishing_values) == 40,
+		"Finishing should award 25 plus every opponent's remaining tile value"
+	)
+	var blocked_values := {1: 8, 2: 4, 3: 11}
+	_expect(main.scoring.blocked_round_winner([1, 2, 3], blocked_values) == 2, "The lowest tray value should win a blocked match")
+	_expect(
+		main.scoring.blocked_round_adjustment(2, blocked_values) == 15,
+		"A blocked winner should gain opponents' 19 points and lose their own 4"
+	)
 
 	_build_bridge(board, candidate_center)
 	var bridge_score: Dictionary = main.scoring.placement_score(

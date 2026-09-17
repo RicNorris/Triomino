@@ -112,7 +112,7 @@ network messages into local signals such as:
 - `round_started_received`;
 - `play_requested`;
 - `placement_received`;
-- `winner_received`.
+- `match_ended_received`.
 
 It transports data but does not decide whether a move is legal or mutate the
 game state. The host's `main.gd` receives a play request, validates it using the
@@ -175,15 +175,18 @@ Client clicks board
 This is important because trusting a client to announce its own score or legal
 move would let different copies of the game disagree.
 
-## Round and lobby lifetime
+## Match and lobby lifetime
 
-Lobby wins live in `state.player_wins`. Starting a new round resets round scores
-and trays but preserves those wins. Leaving the lobby calls `state.clear()`, so
-the lobby-only win counts are removed as requested.
+Lobby match wins live in `state.player_wins`. Starting a match resets scores and
+trays but preserves those lobby-only wins. Leaving the lobby calls
+`state.clear()`, so the lobby totals are removed.
 
-The current win condition is deliberately temporary: after an accepted move,
-the host calls `declare_winner()` when that player's total score is greater than
-10. `declare_winner()` increments the lobby total and broadcasts the winner.
+The host ends a match in one of two ways. When a player empties their tray, that
+player receives 25 points plus the value remaining in every opponent's tray. If
+the well is empty and no player can place a tile, the player with the lowest
+remaining tray value receives the opponents' remaining values minus their own;
+the other players' scores do not change. The highest final score wins the match,
+and the host broadcasts one authoritative result used to build the leaderboard.
 
 ## How draw-from-well works
 
@@ -200,7 +203,8 @@ The draw flow follows this route:
 7. The requesting player's copy reveals the newly drawn tile in its tray UI.
 8. After a third draw, the host checks every unused tray piece in all three
    rotations. If none fits an open board position, it broadcasts an automatic
-   turn pass together with the updated scores and 25-point draw penalty.
+   turn pass together with the updated scores and 25-point draw penalty. If a
+   piece fits after the third draw, the normal draw cost is 15 points.
 
 Do not let each client draw independently from its own random well. Only the
 host should remove the piece, then tell every client what was drawn.
@@ -208,7 +212,9 @@ host should remove the piece, then tell every client what was drawn.
 Drawing keeps the same player's turn while fewer than three pieces have been
 drawn, or when a legal move exists after the third draw. The host also
 broadcasts the remaining well count, allowing every peer to disable its draw
-button when that count reaches zero.
+button when that count reaches zero. With an empty well, unplayable turns pass
+without a penalty; if every tray is unplayable, the host settles the blocked
+match immediately.
 
 ## A practical rule for future code
 
@@ -235,5 +241,8 @@ The `tests/` folder mirrors these boundaries:
 - `test_scoring_patterns.gd` checks board features plus scoring;
 - `test_placement_rules.gd` checks board legality;
 - `test_win_ui.gd` checks winner state and UI;
+- `test_match_end_rules.gd` checks both endings, authoritative final scoring,
+  guest finishing, empty-well passing, and the final leaderboard;
+- `test_starting_player.gd` checks the official starting draw;
 - `test_multiplayer_host.gd` and `test_multiplayer_client.gd` run together and
   check the full network flow.

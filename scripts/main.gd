@@ -75,6 +75,7 @@ var turn_animation: Tween
 @onready var start_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/StartButton
 @onready var leave_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/LeaveButton
 @onready var win_overlay: Control = $WinOverlay
+@onready var win_eyebrow_label: Label = $WinOverlay/Center/Panel/Margin/Content/Eyebrow
 @onready var winner_name_label: Label = $WinOverlay/Center/Panel/Margin/Content/WinnerName
 @onready var win_summary_label: Label = $WinOverlay/Center/Panel/Margin/Content/WinSummary
 @onready var continue_to_lobby_button: Button = $WinOverlay/Center/Panel/Margin/Content/ContinueButton
@@ -167,7 +168,7 @@ func _connect_network_signals() -> void:
 	network.play_requested.connect(_process_play_request)
 	network.move_rejected.connect(_on_move_rejected)
 	network.placement_received.connect(_apply_placement)
-	network.winner_received.connect(_apply_winner)
+	network.match_ended_received.connect(_apply_match_ended)
 	network.player_state_received.connect(_apply_player_state)
 	network.draw_from_well_requested.connect(_process_draw_from_well_requested)
 	network.turn_passed_received.connect(_apply_turn_passed)
@@ -244,13 +245,18 @@ func _apply_turn_passed(
 	selected_tray_piece = null
 	rotate_button.disabled = true
 	var player_name: String = state.players.get(peer_id, "A player")
-	status_label.text = "%s had no playable tiles and lost %d points." % [player_name, penalty_points]
+	if penalty_points > 0:
+		status_label.text = "%s had no playable tiles and lost %d points." % [player_name, penalty_points]
+	else:
+		status_label.text = "%s had no playable tile with an empty well." % player_name
 	instructions_label.text = "%s is up next." % state.current_player_name()
 	_update_game_ui()
 	_queue_game_event(
 		"↷",
 		"NO MATCH FOR %s" % player_name.to_upper(),
-		"Automatic pass  •  -%d points  •  %s is up" % [penalty_points, state.current_player_name()],
+		("Automatic pass  •  -%d points  •  %s is up" % [penalty_points, state.current_player_name()])
+		if penalty_points > 0
+		else "Automatic pass  •  %s is up" % state.current_player_name(),
 		Color("#ee6572")
 	)
 	_animate_score_change(previous_local_score, int(state.player_scores.get(multiplayer.get_unique_id(), 0)))
@@ -364,9 +370,9 @@ func _on_placed_count_changed(count: int) -> void:
 
 
 func _on_reset_pressed() -> void:
-	if multiplayer.is_server() and state.session_active:
-		_begin_new_round()
-	elif not state.session_active:
+	# Active network matches end only through the rules. This remains available
+	# for the offline board preview used by development tools.
+	if not state.session_active:
 		_reset_board_and_tray()
 
 
@@ -418,7 +424,7 @@ func _on_register_player_requested(peer_id: int, requested_name: String) -> void
 	if not multiplayer.is_server():
 		return
 	if state.game_started:
-		network.reject_join_for(peer_id, "This lobby already has a game in progress.")
+		network.reject_join_for(peer_id, "This lobby already has a match in progress.")
 		return
 	if state.players.size() >= MAX_PLAYERS and not state.players.has(peer_id):
 		network.reject_join_for(peer_id, "The lobby is full.")
@@ -444,18 +450,24 @@ func _apply_lobby_state(new_players: Dictionary, new_order: Array[int], new_wins
 
 
 func _start_game() -> void:
-	if multiplayer.is_server() and state.session_active:
-		_begin_new_round()
+	if not multiplayer.is_server() or not state.session_active:
+		return
+	if state.players.size() < 2:
+		lobby_status_label.text = "At least two players are required to start a match."
+		return
+	_begin_new_round()
 
 
 func _begin_new_round() -> void:
 	dealer.configure_for_player_count(state.players.size())
+	var starting_peer_id := dealer.choose_starting_player(state.player_order, piece_definitions)
+	var round_order := _order_starting_with(state.player_order, starting_peer_id)
 	var fresh_scores: Dictionary = {}
-	for peer_id in state.player_order:
+	for peer_id in round_order:
 		fresh_scores[peer_id] = 0
-	var fresh_trays := dealer.deal(piece_definitions.size(), state.player_order)
+	var fresh_trays := dealer.deal(piece_definitions.size(), round_order)
 	network.broadcast_round_started(
-		state.player_order,
+		round_order,
 		fresh_scores,
 		fresh_trays,
 		dealer.piece_well.size()
@@ -476,7 +488,12 @@ func _apply_round_started(
 	_reset_board_and_tray()
 	_set_game_controls_enabled(true)
 	_update_game_ui()
-	_queue_game_event("★", "ROUND START!", "%s gets the first move." % state.current_player_name(), Color("#ffd34e"))
+	_queue_game_event(
+		"★",
+		"MATCH START!",
+		"%s won the starting draw and plays first." % state.current_player_name(),
+		Color("#ffd34e")
+	)
 	_animate_turn_change()
 
 
@@ -508,17 +525,16 @@ func _process_draw_from_well_requested(
 		network.reject_move_for(peer_id, "The piece well is empty.")
 		return
 	var next_draw_count := state.player_current_turn_draws + 1
-	var should_auto_pass := (
-		next_draw_count == 3
-		and not _player_has_playable_piece(peer_id, piece_id)
-	)
+	var has_playable_piece := _player_has_playable_piece(peer_id, piece_id)
 	network.broadcast_piece_drawn(peer_id, piece_id, dealer.piece_well.size())
-	if should_auto_pass:
-		var next_turn := (state.current_turn_index + 1) % state.player_order.size()
-		var penalty_points := scoring.draw_penalty(next_draw_count)
-		var updated_scores := state.player_scores.duplicate()
-		updated_scores[peer_id] = int(updated_scores.get(peer_id, 0)) - penalty_points
-		network.broadcast_turn_passed(peer_id, next_turn, updated_scores, penalty_points)
+	if has_playable_piece:
+		return
+	if next_draw_count == 3:
+		_pass_current_turn(peer_id, scoring.draw_penalty(next_draw_count, true))
+	elif dealer.piece_well.is_empty():
+		# Charge only the tiles actually drawn. The 10-point failure surcharge is
+		# reserved for a complete three-draw failure.
+		_pass_current_turn(peer_id, scoring.draw_penalty(next_draw_count, false))
 
 
 func _apply_piece_drawn(peer_id: int, piece_id: int, well_piece_count: int) -> void:
@@ -585,6 +601,10 @@ func _process_play_request(
 		updated_scores,
 		next_turn
 	)
+	if _remaining_piece_count(peer_id) == 0:
+		_finish_match_from_empty_tray(peer_id)
+	elif dealer.piece_well.is_empty():
+		_resolve_empty_well_turns()
 
 
 
@@ -628,11 +648,10 @@ func _apply_placement(
 		]
 	else:
 		instructions_label.text = "%d points from the tile." % int(score_breakdown.tile_points)
+	var draw_penalty := int(score_breakdown.get("draw_penalty", 0))
+	if draw_penalty > 0:
+		instructions_label.text += " − %d draw points." % draw_penalty
 	var local_peer_id := multiplayer.get_unique_id()
-	var remaining := _remaining_piece_count(local_peer_id)
-
-	if remaining == 0:
-		declare_winner(local_peer_id)
 
 	_update_game_ui()
 	_queue_game_event(
@@ -649,27 +668,149 @@ func _apply_placement(
 	_animate_turn_change()
 
 
-func declare_winner(winner_peer_id: int) -> void:
-	if not multiplayer.is_server() or not state.session_active or not state.players.has(winner_peer_id):
+func _pass_current_turn(peer_id: int, penalty_points: int) -> void:
+	if not multiplayer.is_server() or not state.game_started or peer_id != state.current_player_id():
 		return
+	var updated_scores := state.player_scores.duplicate()
+	updated_scores[peer_id] = int(updated_scores.get(peer_id, 0)) - penalty_points
+	var next_turn := (state.current_turn_index + 1) % state.player_order.size()
+	network.broadcast_turn_passed(peer_id, next_turn, updated_scores, penalty_points)
+	if dealer.piece_well.is_empty():
+		_resolve_empty_well_turns()
+
+
+func _resolve_empty_well_turns() -> void:
+	if not multiplayer.is_server() or not state.game_started or not dealer.piece_well.is_empty():
+		return
+	if _all_players_blocked():
+		_finish_blocked_match()
+		return
+
+	# With no tiles left to draw, individual players who cannot match simply
+	# lose their turn without a penalty. Stop as soon as a playable tray is up.
+	var checked_players := 0
+	while (
+		state.game_started
+		and checked_players < state.player_order.size()
+		and not _player_has_playable_piece(state.current_player_id())
+	):
+		var skipped_peer_id := state.current_player_id()
+		var next_turn := (state.current_turn_index + 1) % state.player_order.size()
+		network.broadcast_turn_passed(skipped_peer_id, next_turn, state.player_scores, 0)
+		checked_players += 1
+
+
+func _all_players_blocked() -> bool:
+	if state.player_order.is_empty():
+		return false
+	for peer_id in state.player_order:
+		if _player_has_playable_piece(peer_id):
+			return false
+	return true
+
+
+func _finish_match_from_empty_tray(finisher_peer_id: int) -> void:
+	if not multiplayer.is_server() or not state.game_started:
+		return
+	var remaining_values := _remaining_tray_values()
+	var adjustment := scoring.finishing_adjustment(finisher_peer_id, remaining_values)
+	var updated_scores := state.player_scores.duplicate()
+	updated_scores[finisher_peer_id] = int(updated_scores.get(finisher_peer_id, 0)) + adjustment
+	_finalize_match(
+		finisher_peer_id,
+		"empty_tray",
+		updated_scores,
+		remaining_values,
+		{finisher_peer_id: adjustment}
+	)
+
+
+func _finish_blocked_match() -> void:
+	if not multiplayer.is_server() or not state.game_started:
+		return
+	var remaining_values := _remaining_tray_values()
+	var round_winner_peer_id := scoring.blocked_round_winner(state.player_order, remaining_values)
+	if round_winner_peer_id < 0:
+		return
+	var adjustment := scoring.blocked_round_adjustment(round_winner_peer_id, remaining_values)
+	var updated_scores := state.player_scores.duplicate()
+	updated_scores[round_winner_peer_id] = int(updated_scores.get(round_winner_peer_id, 0)) + adjustment
+	_finalize_match(
+		round_winner_peer_id,
+		"blocked",
+		updated_scores,
+		remaining_values,
+		{round_winner_peer_id: adjustment}
+	)
+
+
+func _remaining_tray_values() -> Dictionary:
+	var values: Dictionary = {}
+	for peer_id in state.player_order:
+		values[peer_id] = scoring.remaining_tray_value(
+			state.player_tray_piece_ids.get(peer_id, []),
+			state.used_piece_ids_by_player.get(peer_id, {}),
+			piece_definitions
+		)
+	return values
+
+
+func _finalize_match(
+	round_winner_peer_id: int,
+	end_reason: String,
+	updated_scores: Dictionary,
+	remaining_values: Dictionary,
+	score_adjustments: Dictionary
+) -> void:
+	var match_winner_ids := _highest_scoring_players(updated_scores)
 	var updated_wins := state.player_wins.duplicate()
-	updated_wins[winner_peer_id] = int(updated_wins.get(winner_peer_id, 0)) + 1
-	network.broadcast_winner(winner_peer_id, updated_wins)
+	for winner_peer_id in match_winner_ids:
+		updated_wins[winner_peer_id] = int(updated_wins.get(winner_peer_id, 0)) + 1
+	network.broadcast_match_ended({
+		"round_winner_id": round_winner_peer_id,
+		"match_winner_ids": match_winner_ids,
+		"end_reason": end_reason,
+		"scores": updated_scores,
+		"wins": updated_wins,
+		"remaining_values": remaining_values,
+		"score_adjustments": score_adjustments,
+	})
 
 
-func _apply_winner(winner_peer_id: int, updated_wins: Dictionary) -> void:
-	state.apply_winner(winner_peer_id, updated_wins)
+func _highest_scoring_players(scores: Dictionary) -> Array[int]:
+	var winners: Array[int] = []
+	var highest_score := -1_000_000
+	for peer_id in state.player_order:
+		var player_score := int(scores.get(peer_id, 0))
+		if player_score > highest_score:
+			highest_score = player_score
+			winners = [peer_id]
+		elif player_score == highest_score:
+			winners.append(peer_id)
+	return winners
+
+
+func _apply_match_ended(result: Dictionary) -> void:
+	var updated_scores: Dictionary = result.get("scores", {})
+	var updated_wins: Dictionary = result.get("wins", {})
+	state.apply_match_result(updated_scores, updated_wins)
 	board.clear_selection()
 	if selected_tray_piece != null:
 		selected_tray_piece.set_selected(false)
 	selected_tray_piece = null
 	_set_game_controls_enabled(false)
-	var winner_name: String = state.players.get(winner_peer_id, "A player")
-	var winner_wins := int(state.player_wins.get(winner_peer_id, 0))
-	turn_label.text = "%s WINS!" % winner_name.to_upper()
-	winner_name_label.text = "%s WINS!" % winner_name.to_upper()
-	win_summary_label.text = "%d lobby win%s" % [winner_wins, "" if winner_wins == 1 else "s"]
-	lobby_status_label.text = "%s won the last round." % winner_name
+	var match_winner_ids: Array = result.get("match_winner_ids", [])
+	var winner_copy := _player_names(match_winner_ids)
+	turn_label.text = "%s WINS THE MATCH!" % winner_copy.to_upper() if match_winner_ids.size() == 1 else "MATCH TIED!"
+	win_eyebrow_label.text = "★  MATCH COMPLETE  ★"
+	winner_name_label.text = (
+		"%s WINS!" % winner_copy.to_upper()
+		if match_winner_ids.size() == 1
+		else "%s TIE!" % winner_copy.to_upper()
+	)
+	win_summary_label.text = _format_match_leaderboard(result)
+	lobby_status_label.text = "%s won the last match." % winner_copy if match_winner_ids.size() == 1 else "The last match ended in a tie."
+	continue_to_lobby_button.text = "Continue to lobby"
 	lobby_overlay.visible = false
 	win_overlay.visible = true
 	_refresh_lobby_ui()
@@ -760,7 +901,7 @@ func _reset_board_and_tray() -> void:
 
 
 func _set_game_controls_enabled(enabled: bool) -> void:
-	reset_button.disabled = not enabled or not multiplayer.is_server()
+	reset_button.disabled = true
 	var local_peer_id := multiplayer.get_unique_id()
 	var has_assigned_tray := state.player_tray_piece_ids.has(local_peer_id)
 	for piece_id in tray_pieces:
@@ -841,8 +982,13 @@ func _update_game_ui() -> void:
 		_update_draw_button()
 		_refresh_tray_toggle_copy()
 		return
-	var current_name := state.current_player_name()
-	turn_label.text = "★  YOUR TURN! GO GO GO!  ★" if _is_local_turn() else "▲  %s'S PICK!" % current_name.to_upper()
+	var current_name := state.current_player_name().to_upper()
+	turn_label.text = (
+		"★  YOUR TURN — %s  ★" % current_name
+		if _is_local_turn()
+		else "▶  CURRENT TURN — %s" % current_name
+	)
+	turn_label.tooltip_text = "%s is the active player." % state.current_player_name()
 	turn_panel.add_theme_stylebox_override("panel", GameHudScript.turn_style(_is_local_turn()))
 	total_score = int(state.player_scores.get(multiplayer.get_unique_id(), 0))
 	score_value_label.text = str(total_score)
@@ -1023,9 +1169,74 @@ func _update_tray_layout(animate: bool = true) -> void:
 
 
 func _remaining_piece_count(peer_id: int) -> int:
-	var tray_ids: Array = state.player_tray_piece_ids.get(peer_id, [])
-	var used_ids: Dictionary = state.used_piece_ids_by_player.get(peer_id, {})
-	return maxi(0, tray_ids.size() - used_ids.size())
+	return state.remaining_piece_count(peer_id)
+
+
+func _order_starting_with(original_order: Array[int], starting_peer_id: int) -> Array[int]:
+	if original_order.is_empty() or not original_order.has(starting_peer_id):
+		return original_order.duplicate()
+	var starting_index := original_order.find(starting_peer_id)
+	var reordered: Array[int] = []
+	for offset in original_order.size():
+		reordered.append(original_order[(starting_index + offset) % original_order.size()])
+	return reordered
+
+
+func _player_names(peer_ids: Array) -> String:
+	var names: Array[String] = []
+	for peer_id in peer_ids:
+		names.append(str(state.players.get(int(peer_id), "Player")))
+	return " & ".join(names)
+
+
+func _format_match_leaderboard(result: Dictionary) -> String:
+	var scores: Dictionary = result.get("scores", {})
+	var remaining_values: Dictionary = result.get("remaining_values", {})
+	var adjustments: Dictionary = result.get("score_adjustments", {})
+	var round_winner_peer_id := int(result.get("round_winner_id", -1))
+	var round_winner_name := str(state.players.get(round_winner_peer_id, "Player"))
+	var adjustment := int(adjustments.get(round_winner_peer_id, 0))
+	var own_remaining := int(remaining_values.get(round_winner_peer_id, 0))
+	var opponent_remaining := adjustment - 25 if result.get("end_reason", "") == "empty_tray" else adjustment + own_remaining
+	var lines: Array[String] = []
+	if result.get("end_reason", "") == "empty_tray":
+		lines.append("%s finished first: +25 bonus + %d opponent points = +%d" % [
+			round_winner_name,
+			opponent_remaining,
+			adjustment,
+		])
+	else:
+		lines.append("Blocked match: %s had the lowest tray value." % round_winner_name)
+		lines.append("%d opponent points − %d own points = %s%d" % [
+			opponent_remaining,
+			own_remaining,
+			"+" if adjustment >= 0 else "",
+			adjustment,
+		])
+	lines.append("")
+	lines.append("FINAL LEADERBOARD")
+
+	var ranked_players: Array[int] = state.player_order.duplicate()
+	ranked_players.sort_custom(
+		func(left_peer_id: int, right_peer_id: int) -> bool:
+			var left_score := int(scores.get(left_peer_id, 0))
+			var right_score := int(scores.get(right_peer_id, 0))
+			if left_score != right_score:
+				return left_score > right_score
+			return state.player_order.find(left_peer_id) < state.player_order.find(right_peer_id)
+	)
+	var match_winner_ids: Array = result.get("match_winner_ids", [])
+	for index in ranked_players.size():
+		var peer_id := ranked_players[index]
+		var marker := "  ★ MATCH WINNER" if match_winner_ids.has(peer_id) else ""
+		lines.append("%d. %s — %d points — tray value %d%s" % [
+			index + 1,
+			state.players.get(peer_id, "Player"),
+			int(scores.get(peer_id, 0)),
+			int(remaining_values.get(peer_id, 0)),
+			marker,
+		])
+	return "\n".join(lines)
 
 
 func _rebuild_player_cards() -> void:
@@ -1046,9 +1257,9 @@ func _rebuild_player_cards() -> void:
 		var is_local := peer_id == local_peer_id
 		var card := PanelContainer.new()
 		card.set_meta("peer_id", peer_id)
-		card.custom_minimum_size = Vector2(card_width, 48)
+		card.custom_minimum_size = Vector2(card_width, 56 if is_active else 48)
 		card.add_theme_stylebox_override("panel", GameHudScript.player_card_style(card_index, is_active, is_local))
-		card.rotation_degrees = [-1.4, 1.1, -0.8, 1.5][card_index % 4]
+		card.rotation_degrees = 0.0 if is_active else [-1.4, 1.1, -0.8, 1.5][card_index % 4]
 		card.pivot_offset = Vector2(card_width * 0.5, 24)
 		if is_active:
 			card.scale = Vector2(1.035, 1.035)
@@ -1082,13 +1293,13 @@ func _rebuild_player_cards() -> void:
 		identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		identity.add_theme_constant_override("separation", 0)
 		row.add_child(identity)
-		var name_suffix := "  (ME!)" if is_local else ""
+		var name_suffix := "  (YOU)" if is_local else ""
 		var name_label := _hud_label(player_name + name_suffix, 14, Color("#34294f"))
 		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		identity.add_child(name_label)
-		var meta_copy := "▲  × %d tile%s" % [_remaining_piece_count(peer_id), "" if _remaining_piece_count(peer_id) == 1 else "s"]
+		var meta_copy := "▲  %d tile%s remaining" % [_remaining_piece_count(peer_id), "" if _remaining_piece_count(peer_id) == 1 else "s"]
 		if is_active:
-			meta_copy = "★ PLAYING!  •  " + meta_copy
+			meta_copy = "▶ CURRENT TURN  •  " + meta_copy
 		identity.add_child(_hud_label(meta_copy, 10, Color("#4a345a")))
 
 		var score_stack := VBoxContainer.new()
@@ -1119,9 +1330,14 @@ func _refresh_lobby_ui() -> void:
 	join_button.visible = not state.session_active
 	leave_button.visible = state.session_active
 	start_button.visible = state.session_active
-	start_button.disabled = not state.session_active or not multiplayer.is_server()
+	start_button.disabled = (
+		not state.session_active
+		or not multiplayer.is_server()
+		or state.players.size() < 2
+		or state.game_started
+	)
 	if multiplayer.is_server():
-		start_button.text = "Start next round" if state.has_lobby_wins() else "Start game"
+		start_button.text = "Start next match" if state.matches_completed > 0 else "Start match"
 	else:
 		start_button.text = "Waiting for host…"
 	lobby_code_edit.editable = not state.session_active
@@ -1133,7 +1349,7 @@ func _refresh_lobby_ui() -> void:
 		for peer_id in state.player_order:
 			var suffix := " (host)" if peer_id == 1 else ""
 			var wins := int(state.player_wins.get(peer_id, 0))
-			lines.append("• %s%s — %d win%s" % [
+			lines.append("• %s%s — %d match win%s" % [
 				state.players.get(peer_id, "Player"),
 				suffix,
 				wins,

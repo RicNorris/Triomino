@@ -37,6 +37,7 @@ var _last_size := Vector2.ZERO
 var _view_zoom := 1.0
 var _view_offset := Vector2.ZERO
 var _is_panning := false
+var _drop_tweens: Dictionary = {}
 
 
 func _ready() -> void:
@@ -63,6 +64,10 @@ func clear_selection() -> void:
 
 
 func reset_board() -> void:
+	for drop_tween: Tween in _drop_tweens.values():
+		if drop_tween != null and drop_tween.is_valid():
+			drop_tween.kill()
+	_drop_tweens.clear()
 	for placed in placed_pieces:
 		var node: TriominoPiece = placed.node
 		node.queue_free()
@@ -377,17 +382,6 @@ func _place_piece(piece_id: int, numbers: Array[int], candidate: Dictionary) -> 
 	piece.size = TILE_BOX
 	piece.configure(piece_id, numbers, TILE_SIDE, candidate.rotation)
 	add_child(piece)
-	if piece.is_inside_tree():
-		piece.pivot_offset = piece.size * 0.5
-		piece.scale = Vector2(0.28, 0.28)
-		piece.rotation_degrees = -12.0 if piece_id % 2 == 0 else 12.0
-		piece.modulate.a = 0.0
-		var drop_tween := piece.create_tween().set_parallel(true)
-		drop_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		drop_tween.tween_property(piece, "scale", Vector2.ONE, 0.42)
-		drop_tween.tween_property(piece, "rotation_degrees", 0.0, 0.42)
-		drop_tween.tween_property(piece, "modulate:a", 1.0, 0.24)
-
 	placed_pieces.append({
 		"node": piece,
 		"piece_id": piece_id,
@@ -396,6 +390,22 @@ func _place_piece(piece_id: int, numbers: Array[int], candidate: Dictionary) -> 
 		"rotation": candidate.rotation
 	})
 	_update_piece_transform(piece, candidate.center)
+	if piece.is_inside_tree():
+		piece.pivot_offset = piece.size * 0.5
+		var target_scale := Vector2(_view_zoom, _view_zoom)
+		piece.scale = target_scale * 0.28
+		piece.rotation_degrees = -12.0 if piece_id % 2 == 0 else 12.0
+		piece.modulate.a = 0.0
+		var drop_tween := piece.create_tween().set_parallel(true)
+		drop_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		drop_tween.tween_property(piece, "scale", target_scale, 0.42)
+		drop_tween.tween_property(piece, "rotation_degrees", 0.0, 0.42)
+		drop_tween.tween_property(piece, "modulate:a", 1.0, 0.24)
+		var piece_instance_id := piece.get_instance_id()
+		_drop_tweens[piece_instance_id] = drop_tween
+		drop_tween.finished.connect(func() -> void:
+			_drop_tweens.erase(piece_instance_id)
+		)
 	clear_selection()
 	piece_committed.emit(piece_id)
 	placed_count_changed.emit(placed_pieces.size())
@@ -459,6 +469,7 @@ func _screen_to_world(screen_point: Vector2) -> Vector2:
 func _apply_view_transform() -> void:
 	for placed in placed_pieces:
 		var placed_node: TriominoPiece = placed.node
+		_finish_drop_animation(placed_node)
 		_update_piece_transform(placed_node, placed.center)
 	if _ghost != null and not _hover_candidate.is_empty():
 		_update_piece_transform(_ghost, _hover_candidate.center)
@@ -468,3 +479,15 @@ func _update_piece_transform(piece: TriominoPiece, world_center: Vector2) -> voi
 	piece.pivot_offset = TILE_BOX * 0.5
 	piece.position = _world_to_screen(world_center) - TILE_BOX * 0.5
 	piece.scale = Vector2(_view_zoom, _view_zoom)
+
+
+func _finish_drop_animation(piece: TriominoPiece) -> void:
+	var piece_instance_id := piece.get_instance_id()
+	if not _drop_tweens.has(piece_instance_id):
+		return
+	var drop_tween: Tween = _drop_tweens[piece_instance_id]
+	if drop_tween != null and drop_tween.is_valid():
+		drop_tween.kill()
+	_drop_tweens.erase(piece_instance_id)
+	piece.rotation_degrees = 0.0
+	piece.modulate.a = 1.0

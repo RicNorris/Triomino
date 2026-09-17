@@ -73,7 +73,7 @@ static func build(root: Control, board: Control) -> Dictionary:
 	top_row.add_child(table_label)
 	top_row.add_child(_spacer())
 	var turn_panel := PanelContainer.new()
-	turn_panel.custom_minimum_size = Vector2(244, 36)
+	turn_panel.custom_minimum_size = Vector2(340, 40)
 	turn_panel.add_theme_stylebox_override("panel", turn_style(false))
 	top_row.add_child(turn_panel)
 	var turn_label := _label("★  WHO GOES FIRST?  ★", 15, INK)
@@ -97,6 +97,7 @@ static func build(root: Control, board: Control) -> Dictionary:
 	reset_button.custom_minimum_size = Vector2(104, 34)
 	reset_button.text = "New round"
 	reset_button.disabled = true
+	reset_button.visible = false
 	_style_button(reset_button, Color("#8eb8ff"), INK)
 	var fullscreen_button := Button.new()
 	fullscreen_button.custom_minimum_size = Vector2(116, 34)
@@ -329,7 +330,7 @@ static func player_card_style(index: int, active: bool, local: bool = false) -> 
 	var border := Color("#ffffff") if active else Color("#3d315b")
 	if local and not active:
 		border = SUN
-	return _panel(background, border, 18, 7 if active else 3, 4 if active else 2)
+	return _panel(background, border, 18, 11 if active else 3, 7 if active else 2)
 
 
 static func turn_style(local_turn: bool) -> StyleBoxFlat:
@@ -392,6 +393,7 @@ static func _style_overlays(root: Control) -> void:
 	var win := root.get_node("WinOverlay") as Control
 	(win.get_node("Dim") as ColorRect).color = Color(0.24, 0.19, 0.47, 0.92)
 	var win_panel := win.get_node("Center/Panel") as PanelContainer
+	win_panel.custom_minimum_size = Vector2(680, 0)
 	win_panel.add_theme_stylebox_override("panel", _panel(Color("#fff0c9"), Color("#ff777f"), 30, 22, 7))
 	var win_content := win.get_node("Center/Panel/Margin/Content") as VBoxContainer
 	win_content.add_theme_constant_override("separation", 17)
@@ -404,6 +406,10 @@ static func _style_overlays(root: Control) -> void:
 	winner_name.add_theme_font_size_override("font_size", 38)
 	var win_summary := win_content.get_node("WinSummary") as Label
 	win_summary.add_theme_color_override("font_color", MUTED)
+	win_summary.custom_minimum_size = Vector2(580, 0)
+	win_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	win_summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	win_summary.add_theme_font_size_override("font_size", 16)
 	var win_confetti := _label("▲  ●  ★  ●  ▲", 21, PURPLE)
 	win_confetti.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	win_content.add_child(win_confetti)

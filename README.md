@@ -14,7 +14,8 @@ An early desktop prototype of the triangular tile game, built with Godot 4.
 - On their turn, a player can draw up to three synchronized pieces from the
   host's well. After the third draw, the host automatically passes the turn
   only when none of that player's unused pieces fits the board in any rotation,
-  applying the full 25-point unsuccessful-draw penalty.
+  applying the full 25-point unsuccessful-draw penalty. Playing after three
+  draws costs 15 points; the extra 10 points applies only when all three fail.
 - The host validates placements and keeps the board, used pieces, turns, and scores in sync.
 - The deal is drawn from the complete 56-piece set using every unique combination from 0 through 5.
 - Three-distinct-number tiles use the official clockwise ascending order; mirrored tiles are excluded.
@@ -30,11 +31,21 @@ An early desktop prototype of the triangular tile game, built with Godot 4.
 - Both numbers on a shared edge must match.
 - Any additional corner that touches another corner must show the same number.
 - Green edges accept the selected rotation; red edges reject it.
-- Each player has a synchronized score, and the sidebar shows the current turn.
-- Lobby player rows track wins until that player leaves the current lobby.
+- Each player has a synchronized score, and a prominent turn badge plus the
+  highlighted player card identify exactly who is playing.
+- A match ends immediately when a player empties their tray. That finisher gets
+  25 points plus the value of every opponent's remaining tiles.
+- If the well is empty and nobody can play, the player with the lowest remaining
+  tray value gets the opponents' remaining values minus their own; the other
+  scores do not change.
+- The highest settled score wins the match. A final leaderboard explains the
+  ending, adjustments, tray values, and ranking on every peer.
+- Lobby player rows track match wins until that player leaves the current lobby.
 - Scoring includes tile values, bridges, and single/double/triple hexagon bonuses.
 - The base tile-value formula remains a user-editable hook.
-- Reset starts a fresh board and returns every piece to the tray.
+- Every new match starts with fresh scores, a shuffled deal, and an official
+  highest-value starting draw. Active network matches cannot be reset around
+  the normal ending rules.
 
 
 ## Run locally

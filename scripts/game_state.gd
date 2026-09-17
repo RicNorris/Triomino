@@ -12,6 +12,7 @@ var well_piece_count := 0
 var player_current_turn_draws := 0
 var session_active := false
 var game_started := false
+var matches_completed := 0
 
 func create_host(display_name: String) -> void:
 	session_active = true
@@ -78,9 +79,12 @@ func add_piece_to_tray(peer_id: int, piece_id: int) -> void:
 	player_tray_piece_ids[peer_id] = tray_ids
 
 
-func apply_winner(winner_peer_id: int, updated_wins: Dictionary) -> void:
+func apply_match_result(updated_scores: Dictionary, updated_wins: Dictionary) -> void:
+	player_scores = updated_scores.duplicate()
 	player_wins = updated_wins.duplicate()
 	game_started = false
+	player_current_turn_draws = 0
+	matches_completed += 1
 
 
 func remove_player(peer_id: int) -> void:
@@ -126,8 +130,10 @@ func clear() -> void:
 	used_piece_ids_by_player.clear()
 	current_turn_index = 0
 	well_piece_count = 0
+	player_current_turn_draws = 0
 	session_active = false
 	game_started = false
+	matches_completed = 0
 
 
 func has_tray_piece(peer_id: int, piece_id: int) -> bool:
@@ -138,6 +144,20 @@ func has_tray_piece(peer_id: int, piece_id: int) -> bool:
 func has_used_piece(peer_id: int, piece_id: int) -> bool:
 	var used_pieces: Dictionary = used_piece_ids_by_player.get(peer_id, {})
 	return used_pieces.has(piece_id)
+
+
+func remaining_piece_ids(peer_id: int) -> Array[int]:
+	var remaining: Array[int] = []
+	var tray_ids: Array = player_tray_piece_ids.get(peer_id, [])
+	for piece_id_value in tray_ids:
+		var piece_id := int(piece_id_value)
+		if not has_used_piece(peer_id, piece_id):
+			remaining.append(piece_id)
+	return remaining
+
+
+func remaining_piece_count(peer_id: int) -> int:
+	return remaining_piece_ids(peer_id).size()
 
 
 func mark_piece_used(peer_id: int, piece_id: int) -> void:
