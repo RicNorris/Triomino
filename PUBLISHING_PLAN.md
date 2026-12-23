@@ -60,21 +60,30 @@ Work: fix the two differences and add two modes, **Quick** (one round) and
 **Classic 400**. In the simulations the winner's median score for one round was about
 130-180, so Classic should take around 2-4 rounds.
 
-## 3. The name has to change
+## 3. The name: Tresquina (chosen 23 December 2026)
 
 "Triominos" is a registered trademark of Goliath, and they have their own Triominos
-app. "Triomino" is too close: it risks a takedown after launch.
+app. "Triomino" was too close: it risked a takedown after launch. The new name comes
+from the Portuguese "tres esquinas", three corners. The app ID is `com.tresquina.app`
+and can never change after the first Play upload.
 
-Game rules in general are not protected by copyright; names, artwork, rule text and
-distinctive looks can be. So:
+Checked on 23 December 2026:
 
-- Pick a new name, and check it in Google Play, EUIPO eSearch and USPTO.
-- Write our own rules and tutorial text, and keep our own art style.
-- Don't use "Triominos" in the title, icon or keywords.
-- This is not legal advice. An hour with a trademark lawyer before launch is worth it.
+| Where | Result for "Tresquina" |
+| --- | --- |
+| Google Play search, Portugal and US | No app with this name |
+| App Store search, Portugal | No app with this name |
+| TMview (EU, Portuguese, US and other registers), exact and similar names | Nothing |
+| USPTO search | Nothing |
+| Web | A restaurant page and a marketing firm in Latin America |
+| `tresquina.com`, `.app` | Not registered (`.pt` does not resolve) |
 
-The name must be settled before the first Play upload, because the app ID
-(such as `com.yourstudio.gamename`) can never be changed afterwards.
+Not checked: EUIPO eSearch itself (TMview carries its data), company-name registers,
+unregistered names in use, and other countries' app stores. This is not legal advice.
+An hour with a trademark lawyer before launch is worth it.
+
+Still to follow: our own rules and tutorial text, our own art style, and no
+"Triominos" in the title, icon, description or keywords.
 
 ## 4. Technical plan
 
@@ -114,10 +123,9 @@ worth reconsidering if we later want leagues, friends lists and chat.
 
 ### Phase 3: Android build (started 23 December 2026)
 
-Done: export templates, app icon, and a signed test build (`builds/triomino-test.apk`)
+Done: export templates, app icon, and a signed test build (`builds/tresquina-test.apk`)
 that targets API 36 and passes the 16 KB page checks. Still to do: run it on a real
-phone, choose the final name and app ID (it is `com.example.trianglegame` for now and
-can never change after the first Play upload), then the upload key and app bundle.
+phone, then the upload key and app bundle.
 
 
 - Install export templates, create the signing key, and build the app bundle.
@@ -135,8 +143,8 @@ turn timer, reconnecting (also after the app was closed), the computer filling i
 absent players, and animal names for strangers. The server runs on Fly.io in Frankfurt
 (README, "The hosted server"). A whole match between the Android emulator and this
 computer was played through it, with the phone offline for 12 seconds in the middle.
-**Still to do: play between two real phones on different mobile networks.** Left for later: emotes and share links (links need the
-final app ID and a web address).
+**Still to do: play between two real phones on different mobile networks.** Left for later: emotes and share links (links need a
+web address).
 
 Original plan:
 
@@ -202,7 +210,10 @@ confirm when buying: Play developer account $25 once, a domain around EUR 10-15 
 
 ## 6. Google Play checklist
 
-1. Developer account and identity check. **Only you can do this.**
+1. Developer account and identity check. **Only you can do this.** A personal account
+   costs $25 once and needs an official ID. Google also requires signing in to the Play
+   Console app on a **real, unrooted phone with Android 10 or newer** before release. It
+   takes about a minute and the phone need not be kept, but the emulator does not count.
 2. **Closed test with 12 people for 14 days in a row.** Applies to personal accounts
    created after 13 November 2023. Organisation accounts are exempt. This is the
    longest wait, so recruit about 20 testers early.
@@ -210,24 +221,31 @@ confirm when buying: Play developer account $25 once, a domain around EUR 10-15 
 4. Consent screen for ads in Europe, using Google's own tool.
 5. Audience set to 13+. Targeting children brings much stricter ad rules.
 6. Tax and payment details, for paid income. **Only you can do this.** Check which of
-   your contact details Play will show publicly once the app earns money.
+   your contact details Play will show publicly once the app earns money. Google's help
+   says legal name, country and developer email are always shown, and the **full address**
+   once you earn money on Play. It does not say whether ads alone count.
 7. Store icon, screenshots, short video, and descriptions in Portuguese and English.
 8. Release in stages: Portugal first, fix what breaks, then more countries.
 
 ## 7. Order and timing
 
-Phases 1, 2 and 3 come first and give a complete offline game against bots. That
-version can start the 14-day test while online play is being built. Ads and purchases
-go in before public release.
+Phases 1 to 4 are built. Order for the rest, agreed on 23 December 2026:
+
+1. **A.** Upload key and app bundle. Meanwhile the owner opens the Play account.
+2. **B.** Privacy policy and store page, in Portuguese and English.
+3. **C.** The 14-day test with 12 people, without ads.
+4. **D.** During that test: ads with the European consent screen, then the "remove ads"
+   purchase, sent to the same testers as updates.
+5. **E.** Public release, in stages.
 
 The coding is not the slow part. The calendar is set by the identity check, finding
 12 testers, the 14-day test, Google's review and trying builds on real phones.
 
 ## 8. Decisions needed from you
 
-1. **Name** (needed before the first Play upload).
-2. **Developer account:** do you have one, is it personal or organisation, and when
-   was it created?
+1. **Name:** decided, Tresquina (`com.tresquina.app`).
+2. **Developer account:** none known on 23 December 2026. A new personal account needs
+   the 12-person test in section 6.
 3. **Orientation:** the plan assumes portrait.
 4. **Android phone for testing:** which model?
 

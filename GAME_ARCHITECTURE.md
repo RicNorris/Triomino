@@ -1,4 +1,6 @@
-# Triomino game architecture
+# Tresquina game architecture
+
+The `Triomino...` class and file names are from the game's earlier name.
 
 This guide explains where each kind of game logic belongs after the refactor.
 The main idea is that `main.gd` coordinates the game, while smaller files each

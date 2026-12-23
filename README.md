@@ -1,7 +1,10 @@
-# Triomino
+# Tresquina
 
 A triangular tile game for phones and computers, built with Godot 4. It is laid
 out for a phone held upright and adapts to any window. English and Portuguese.
+
+The game was called Triomino until 23 December 2026. The code, its class names and the
+repository still use that word; players never see it.
 
 ## Current playable slice
 
@@ -74,7 +77,7 @@ godot --path .
 Needs the Godot 4.7.1 export templates, the Android SDK and Java 17 or newer.
 
 ```powershell
-godot --headless --path . --export-debug "Android test" builds/triomino-test.apk
+godot --headless --path . --export-debug "Android test" builds/tresquina-test.apk
 ```
 
 ## Test multiplayer on one computer
