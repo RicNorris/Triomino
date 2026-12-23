@@ -14,9 +14,9 @@ func _run() -> void:
 	main.network_port = 29745
 	# Seed 0 makes the host win the separate starting-player draw while keeping
 	# the host/client smoke-test sequence deterministic.
-	main.dealer.rng_seed = 0
-	main.name_edit.text = "Host"
-	main.address_edit.text = "127.0.0.1"
+	main.engine.dealer.rng_seed = 0
+	main.menus.name_edit.text = "Host"
+	main.menus.address_edit.text = "127.0.0.1"
 	main._host_lobby()
 	if not main.state.session_active:
 		_fail("Host could not create a lobby")
@@ -30,7 +30,7 @@ func _run() -> void:
 	if not main.state.game_started or main.state.player_order.size() != 2:
 		_fail("Host did not start a two-player round")
 		return
-	if main.state.player_tray_piece_ids[1].size() != main.dealer.pieces_per_player:
+	if main.state.player_tray_piece_ids[1].size() != main.engine.dealer.pieces_per_player:
 		_fail("Host did not receive the configured number of pieces")
 		return
 
@@ -38,7 +38,7 @@ func _run() -> void:
 	var lowest_value := 99
 	for candidate_piece_id in main.state.player_tray_piece_ids[1]:
 		var candidate_numbers: Array[int] = main.PieceCatalogScript.typed_numbers(main.piece_definitions[candidate_piece_id])
-		var candidate_value: int = main.scoring.tile_value(candidate_numbers)
+		var candidate_value: int = main.engine.scoring.tile_value(candidate_numbers)
 		if candidate_value < lowest_value:
 			lowest_value = candidate_value
 			host_piece_id = candidate_piece_id
@@ -46,7 +46,7 @@ func _run() -> void:
 		_fail("The deterministic host tray needs a tile worth 10 or fewer points")
 		return
 	var host_numbers: Array[int] = main.PieceCatalogScript.typed_numbers(main.piece_definitions[host_piece_id])
-	main._on_board_placement_requested(host_piece_id, host_numbers, Vector2.ZERO, 0.0)
+	main._on_board_placement_requested(host_piece_id, host_numbers, TriominoGrid.ORIGIN)
 	if not await _wait_until(func() -> bool: return main.board.placed_pieces.size() == 1):
 		_fail("Host placement was not committed")
 		return
@@ -64,7 +64,7 @@ func _run() -> void:
 		_fail("Host did not receive the guest placement")
 		return
 	var guest_piece_id: int = main.board.placed_pieces[1].piece_id
-	if main.state.player_tray_piece_ids[guest_id].size() != main.dealer.pieces_per_player + 1:
+	if main.state.player_tray_piece_ids[guest_id].size() != main.engine.dealer.pieces_per_player + 1:
 		_fail("Host did not apply the guest's synchronized well draw")
 		return
 	if not main.state.has_tray_piece(guest_id, guest_piece_id):

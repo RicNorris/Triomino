@@ -12,9 +12,11 @@ signal round_started_received(
 	player_order: Array[int],
 	scores: Dictionary,
 	trays: Dictionary,
-	well_piece_count: int
+	well_piece_count: int,
+	round_number: int,
+	target_score: int
 )
-signal play_requested(peer_id: int, piece_id: int, numbers: Array[int], center_offset: Vector2, rotation: float)
+signal play_requested(peer_id: int, piece_id: int, numbers: Array[int], cell: Vector3i)
 signal move_rejected(reason: String)
 signal draw_from_well_requested(peer_id: int)
 signal turn_passed_received(
@@ -28,8 +30,7 @@ signal placement_received(
 	peer_id: int,
 	piece_id: int,
 	numbers: Array[int],
-	center_offset: Vector2,
-	rotation: float,
+	cell: Vector3i,
 	score_breakdown: Dictionary,
 	scores: Dictionary,
 	next_turn: int
@@ -41,7 +42,9 @@ signal player_state_received(
 	scores: Dictionary,
 	wins: Dictionary,
 	turn_index: int,
-	round_in_progress: bool
+	round_in_progress: bool,
+	draws_this_turn: int,
+	well_piece_count: int
 )
 
 
@@ -68,6 +71,10 @@ func join(address: String, port: int) -> int:
 	return error
 
 
+func is_connected_to_others() -> bool:
+	return multiplayer.multiplayer_peer is ENetMultiplayerPeer
+
+
 func close() -> void:
 	var current_peer := multiplayer.multiplayer_peer
 	if current_peer is ENetMultiplayerPeer:
@@ -91,16 +98,18 @@ func broadcast_round_started(
 	player_order: Array[int],
 	scores: Dictionary,
 	trays: Dictionary,
-	well_piece_count: int
+	well_piece_count: int,
+	round_number: int,
+	target_score: int
 ) -> void:
-	_sync_round_started.rpc(player_order, scores, trays, well_piece_count)
+	_sync_round_started.rpc(player_order, scores, trays, well_piece_count, round_number, target_score)
 
 
-func send_play_request(piece_id: int, numbers: Array[int], center_offset: Vector2, rotation: float) -> void:
+func send_play_request(piece_id: int, numbers: Array[int], cell: Vector3i) -> void:
 	if multiplayer.is_server():
-		play_requested.emit(1, piece_id, numbers, center_offset, rotation)
+		play_requested.emit(1, piece_id, numbers, cell)
 	else:
-		_request_play.rpc_id(1, piece_id, numbers, center_offset, rotation)
+		_request_play.rpc_id(1, piece_id, numbers, cell)
 
 func send_draw_from_well_request() -> void:
 	if multiplayer.is_server():
@@ -132,8 +141,7 @@ func broadcast_placement(
 	peer_id: int,
 	piece_id: int,
 	numbers: Array[int],
-	center_offset: Vector2,
-	rotation: float,
+	cell: Vector3i,
 	score_breakdown: Dictionary,
 	scores: Dictionary,
 	next_turn: int
@@ -142,8 +150,7 @@ func broadcast_placement(
 		peer_id,
 		piece_id,
 		numbers,
-		center_offset,
-		rotation,
+		cell,
 		score_breakdown,
 		scores,
 		next_turn
@@ -160,9 +167,11 @@ func broadcast_player_state(
 	scores: Dictionary,
 	wins: Dictionary,
 	turn_index: int,
-	round_in_progress: bool
+	round_in_progress: bool,
+	draws_this_turn: int,
+	well_piece_count: int
 ) -> void:
-	_sync_player_state.rpc(players, player_order, scores, wins, turn_index, round_in_progress)
+	_sync_player_state.rpc(players, player_order, scores, wins, turn_index, round_in_progress, draws_this_turn, well_piece_count)
 
 
 @rpc("any_peer", "call_remote", "reliable")
@@ -186,15 +195,17 @@ func _sync_round_started(
 	player_order: Array[int],
 	scores: Dictionary,
 	trays: Dictionary,
-	well_piece_count: int
+	well_piece_count: int,
+	round_number: int,
+	target_score: int
 ) -> void:
-	round_started_received.emit(player_order, scores, trays, well_piece_count)
+	round_started_received.emit(player_order, scores, trays, well_piece_count, round_number, target_score)
 
 
 @rpc("any_peer", "call_remote", "reliable")
-func _request_play(piece_id: int, numbers: Array[int], center_offset: Vector2, rotation: float) -> void:
+func _request_play(piece_id: int, numbers: Array[int], cell: Vector3i) -> void:
 	if multiplayer.is_server():
-		play_requested.emit(multiplayer.get_remote_sender_id(), piece_id, numbers, center_offset, rotation)
+		play_requested.emit(multiplayer.get_remote_sender_id(), piece_id, numbers, cell)
 
 @rpc("any_peer", "call_remote", "reliable")
 func _request_draw_from_well() -> void:
@@ -226,8 +237,7 @@ func _sync_placement(
 	peer_id: int,
 	piece_id: int,
 	numbers: Array[int],
-	center_offset: Vector2,
-	rotation: float,
+	cell: Vector3i,
 	score_breakdown: Dictionary,
 	scores: Dictionary,
 	next_turn: int
@@ -236,8 +246,7 @@ func _sync_placement(
 		peer_id,
 		piece_id,
 		numbers,
-		center_offset,
-		rotation,
+		cell,
 		score_breakdown,
 		scores,
 		next_turn
@@ -256,6 +265,8 @@ func _sync_player_state(
 	scores: Dictionary,
 	wins: Dictionary,
 	turn_index: int,
-	round_in_progress: bool
+	round_in_progress: bool,
+	draws_this_turn: int,
+	well_piece_count: int
 ) -> void:
-	player_state_received.emit(players, player_order, scores, wins, turn_index, round_in_progress)
+	player_state_received.emit(players, player_order, scores, wins, turn_index, round_in_progress, draws_this_turn, well_piece_count)

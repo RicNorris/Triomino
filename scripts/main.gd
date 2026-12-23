@@ -1,159 +1,108 @@
 extends Control
 
+## Connects the parts: the referee, the network, this player's copy of the game
+## and the screens. Rules live in match_engine.gd, looks in game_hud.gd and
+## menus.gd.
+
 const PieceScene := preload("res://scripts/triomino_piece.gd")
 const LobbyCodeScript := preload("res://scripts/lobby_code.gd")
 const PieceCatalogScript := preload("res://scripts/piece_catalog.gd")
-const RoundDealerScript := preload("res://scripts/round_dealer.gd")
-const ScoringScript := preload("res://scripts/scoring.gd")
 const GameStateScript := preload("res://scripts/game_state.gd")
-const GameHudScript := preload("res://scripts/game_hud.gd")
 
-const TRAY_TILE_SIZE := Vector2(94.0, 86.0)
-const TRAY_TILE_SIDE := 66.0
-const TRAY_TILE_MAX_WIDTH := 100.0
-const TRAY_TILE_MIN_WIDTH := 44.0
-const TRAY_TILE_ASPECT := 106.0 / 116.0
-const TRAY_TILE_SIDE_RATIO := 82.0 / 116.0
-const HAND_TRAY_BASE_HEIGHT := 148.0
-const HAND_TRAY_COLLAPSED_HEIGHT := 44.0
+const TRAY_TILE_SIDE := 100.0
 const MAX_PIECE_NUMBER := 5
 const GAME_PORT := 28745
 const MAX_PLAYERS := 4
+const BOT_THINKING_SECONDS := 1.3
+# How long a quick match looks for a person before suggesting the computer.
+const QUICK_PATIENCE_SECONDS := 15.0
+const HURRY_SECONDS := 10.0
+# The screen is laid out for this size on a computer, and grows with the window.
+const DESKTOP_SIZE := Vector2(1280, 800)
+const PORTRAIT_WIDTH := 412.0
+const SMALLEST_PHONE_WIDTH := 360.0
 
 @onready var network: TriominoMultiplayerSession = $MultiplayerSession
-@onready var board: TriominoBoard = $Layout/Board
-@onready var piece_tray: Container = $Layout/Sidebar/Margin/Content/Scroll/PieceTray
-@onready var score_value_label: Label = $Layout/Sidebar/Margin/Content/ScorePanel/ScoreMargin/ScoreRow/ScoreValue
-@onready var turn_label: Label = $Layout/Sidebar/Margin/Content/TurnLabel
-@onready var status_label: Label = $Layout/Sidebar/Margin/Content/Status
-@onready var instructions_label: Label = $Layout/Sidebar/Margin/Content/Instructions
-@onready var rotate_button: Button = $Layout/Sidebar/Margin/Content/PieceControls/RotateButton
-@onready var piece_count_label: Label = $Layout/Sidebar/Margin/Content/Footer/PieceCount
-@onready var reset_button: Button = $Layout/Sidebar/Margin/Content/Footer/ResetButton
-@onready var draw_from_well_button: Button =$Layout/Sidebar/Margin/Content/PieceControls/DrawFromWellButton
-@onready var draw_count_label: Label = $Layout/Sidebar/Margin/Content/DrawCountLabel
+@onready var board: TriominoBoard = $Board
 
-var turn_panel: PanelContainer
-var player_cards_container: HBoxContainer
-var hand_count_label: Label
-var well_count_label: Label
-var hand_panel: PanelContainer
-var action_dock: MarginContainer
-var event_banner: PanelContainer
-var event_icon_label: Label
-var game_fx_layer: Control
-var tray_toggle_button: Button
-var tray_well: PanelContainer
-var board_area: MarginContainer
-var hand_tray_open := true
-var hand_tray_height := HAND_TRAY_BASE_HEIGHT
-var hand_tray_tween: Tween
-var fullscreen_button: Button
-var responsive_layout_queued := false
-var zoom_out_button: Button
-var zoom_in_button: Button
-var center_view_button: Button
-var zoom_label: Label
+var settings := TriominoSettings.new()
+var sounds: TriominoSounds
+var hud: TriominoGameHud
+var menus: TriominoMenus
+var tutorial: TriominoTutorial
+## Keeps every screen clear of camera holes and rounded corners.
+var safe_area := MarginContainer.new()
+var last_back_frame := -1
+var layout_queued := false
 var game_event_queue: Array[Dictionary] = []
 var game_event_active := false
-var score_animation: Tween
-var turn_animation: Tween
-
-@onready var lobby_overlay: Control = $LobbyOverlay
-@onready var lobby_status_label: Label = $LobbyOverlay/Center/Panel/Margin/Content/Status
-@onready var name_edit: LineEdit = $LobbyOverlay/Center/Panel/Margin/Content/NameEdit
-@onready var address_label: Label = $LobbyOverlay/Center/Panel/Margin/Content/AddressLabel
-@onready var address_row: HBoxContainer = $LobbyOverlay/Center/Panel/Margin/Content/AddressRow
-@onready var address_edit: LineEdit = $LobbyOverlay/Center/Panel/Margin/Content/AddressRow/AddressEdit
-@onready var local_test_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/AddressRow/LocalTestButton
-@onready var host_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/HostButton
-@onready var or_label: Label = $LobbyOverlay/Center/Panel/Margin/Content/OrLabel
-@onready var lobby_code_edit: LineEdit = $LobbyOverlay/Center/Panel/Margin/Content/CodeRow/LobbyCodeEdit
-@onready var copy_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/CodeRow/CopyButton
-@onready var join_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/JoinButton
-@onready var lobby_player_list: Label = $LobbyOverlay/Center/Panel/Margin/Content/PlayerList
-@onready var start_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/StartButton
-@onready var leave_button: Button = $LobbyOverlay/Center/Panel/Margin/Content/LeaveButton
-@onready var win_overlay: Control = $WinOverlay
-@onready var win_eyebrow_label: Label = $WinOverlay/Center/Panel/Margin/Content/Eyebrow
-@onready var winner_name_label: Label = $WinOverlay/Center/Panel/Margin/Content/WinnerName
-@onready var win_summary_label: Label = $WinOverlay/Center/Panel/Margin/Content/WinSummary
-@onready var continue_to_lobby_button: Button = $WinOverlay/Center/Panel/Margin/Content/ContinueButton
 
 var state: TriominoGameState = GameStateScript.new()
-var dealer: TriominoRoundDealer = RoundDealerScript.new()
-var scoring: TriominoScoring = ScoringScript.new()
+# The referee. Only the host's copy is used; everyone else follows `state`.
+var engine := TriominoMatchEngine.new()
+var bot_levels: Dictionary = {}
+var online := TriominoOnlineClient.new()
+var saved_match := TriominoSavedMatch.new()
+var bot_rng := RandomNumberGenerator.new()
+var bot_turn_token := 0
 var piece_definitions: Array[Array] = []
 var tray_pieces: Dictionary = {}
 var selected_tray_piece: TriominoPiece
 var total_score := 0
 var local_display_name := ""
 var network_port := GAME_PORT
+var _was_local_turn := false
+var _is_match_over := false
+var _was_hurried := false
+var _absent_seats: Dictionary = {}
 
 
 func _ready() -> void:
-	_install_modern_hud()
-	resized.connect(_on_main_resized)
+	TranslationServer.set_locale(settings.language)
+	settings.changed.connect(_on_settings_changed)
+	_build_screens()
+	get_window().size_changed.connect(_update_scale)
+	hud.resized.connect(_queue_layout)
 	piece_definitions = PieceCatalogScript.generate_complete_set(MAX_PIECE_NUMBER)
 	_build_piece_tray()
 	_connect_ui_signals()
 	_connect_network_signals()
-	address_edit.text = _find_lan_ipv4()
+	_connect_online_signals()
+	menus.address_edit.text = _find_lan_ipv4()
 	_set_game_controls_enabled(false)
-	_refresh_lobby_ui()
+	menus.offer_resume(saved_match.exists())
+	menus.offer_rejoin(online.can_rejoin())
+	_update_scale()
 
 
-func _install_modern_hud() -> void:
-	var hud: Dictionary = GameHudScript.build(self, board)
-	piece_tray = hud.piece_tray
-	score_value_label = hud.score_value
-	turn_label = hud.turn_label
-	turn_panel = hud.turn_panel
-	player_cards_container = hud.player_cards
-	status_label = hud.status
-	instructions_label = hud.instructions
-	rotate_button = hud.rotate_button
-	draw_from_well_button = hud.draw_button
-	draw_count_label = hud.draw_count
-	piece_count_label = hud.board_count
-	hand_count_label = hud.hand_count
-	well_count_label = hud.well_count
-	reset_button = hud.reset_button
-	fullscreen_button = hud.fullscreen_button
-	hand_panel = hud.hand_panel
-	action_dock = hud.action_dock
-	event_banner = hud.event_banner
-	event_icon_label = hud.event_icon
-	game_fx_layer = hud.fx_layer
-	tray_toggle_button = hud.tray_toggle
-	tray_well = hud.tray_well
-	board_area = hud.board_area
-	zoom_out_button = hud.zoom_out_button
-	zoom_in_button = hud.zoom_in_button
-	center_view_button = hud.center_view_button
-	zoom_label = hud.zoom_label
+func _build_screens() -> void:
+	theme.default_font = TriominoStyle.rounder_font()
+	add_child(TriominoStyle.table_glow())
+	sounds = TriominoSounds.new(settings)
+	add_child(sounds)
+	safe_area.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(safe_area)
+	hud = TriominoGameHud.new(board)
+	safe_area.add_child(hud)
+	safe_area.add_child(hud.fx_layer)
+	menus = TriominoMenus.new(settings)
+	safe_area.add_child(menus)
 
 
 func _connect_ui_signals() -> void:
 	board.placement_requested.connect(_on_board_placement_requested)
-	board.placed_count_changed.connect(_on_placed_count_changed)
 	board.placement_rejected.connect(_on_placement_rejected)
-	board.view_changed.connect(_on_board_view_changed)
-	rotate_button.pressed.connect(_rotate_selected_piece)
-	reset_button.pressed.connect(_on_reset_pressed)
-	fullscreen_button.pressed.connect(_toggle_fullscreen)
-	zoom_out_button.pressed.connect(board.zoom_out)
-	zoom_in_button.pressed.connect(board.zoom_in)
-	center_view_button.pressed.connect(board.reset_view)
-	draw_from_well_button.pressed.connect(_draw_from_well)
-	tray_toggle_button.pressed.connect(_toggle_hand_tray)
-	host_button.pressed.connect(_host_lobby)
-	join_button.pressed.connect(_join_lobby)
-	copy_button.pressed.connect(_copy_lobby_code)
-	local_test_button.pressed.connect(_use_localhost)
-	start_button.pressed.connect(_start_game)
-	leave_button.pressed.connect(_leave_lobby)
-	continue_to_lobby_button.pressed.connect(_continue_after_win)
+	hud.draw_button.pressed.connect(_draw_from_well)
+	hud.menu_button.pressed.connect(menus.open.bind("pause"))
+	menus.solo_requested.connect(_start_solo_match)
+	menus.resume_requested.connect(_resume_solo_match)
+	menus.host_requested.connect(_host_lobby)
+	menus.join_requested.connect(_join_lobby)
+	menus.start_requested.connect(_start_game)
+	menus.leave_requested.connect(_leave_lobby)
+	menus.continue_requested.connect(_continue_after_results)
+	menus.tutorial_requested.connect(_open_tutorial)
+	menus.quit_requested.connect(_quit_on_phone)
 
 
 func _connect_network_signals() -> void:
@@ -174,256 +123,251 @@ func _connect_network_signals() -> void:
 	network.turn_passed_received.connect(_apply_turn_passed)
 	network.piece_drawn_received.connect(_apply_piece_drawn)
 
+
+func _connect_online_signals() -> void:
+	online.url = settings.server_url
+	add_child(online)
+	menus.quick_match_requested.connect(_find_quick_match)
+	menus.online_table_requested.connect(_create_online_table)
+	menus.online_join_requested.connect(_join_online_table)
+	menus.rejoin_requested.connect(_rejoin_online_table)
+	menus.waiting_action_requested.connect(_on_waiting_action)
+	online.queued.connect(_on_online_queued)
+	online.room_changed.connect(_on_online_room_changed)
+	online.events_received.connect(_on_online_events)
+	online.snapshot_received.connect(_on_online_snapshot)
+	online.move_rejected.connect(_on_move_rejected)
+	online.connection_lost.connect(_on_online_connection_lost)
+	online.failed.connect(func(reason: String) -> void: _leave_lobby(tr(reason)))
+
+
+func _on_settings_changed() -> void:
+	if TranslationServer.get_locale() != settings.language:
+		TranslationServer.set_locale(settings.language)
+		_update_game_ui()
+	online.url = settings.server_url
+
+
+## Phones report how dense their screen is. A computer window has no such
+## number, so there the layout grows with the window.
+func _update_scale() -> void:
+	var window := get_window()
+	var window_size := Vector2(window.size)
+	if window_size.x <= 0.0 or window_size.y <= 0.0:
+		return
+	var factor := 1.0
+	if OS.has_feature("mobile"):
+		factor = minf(
+			DisplayServer.screen_get_scale(), minf(window_size.x, window_size.y) / SMALLEST_PHONE_WIDTH
+		)
+		_update_safe_area(window_size, factor)
+	elif window_size.y > window_size.x:
+		factor = window_size.x / PORTRAIT_WIDTH
+	else:
+		factor = maxf(1.0, minf(window_size.x / DESKTOP_SIZE.x, window_size.y / DESKTOP_SIZE.y))
+	window.content_scale_factor = factor
+
+
+func _update_safe_area(window_size: Vector2, factor: float) -> void:
+	var safe := Rect2(DisplayServer.get_display_safe_area())
+	if not safe.has_area():
+		return
+	var insets := {
+		"margin_left": safe.position.x, "margin_top": safe.position.y,
+		"margin_right": window_size.x - safe.end.x, "margin_bottom": window_size.y - safe.end.y,
+	}
+	for side in insets:
+		safe_area.add_theme_constant_override(side, int(maxf(0.0, insets[side]) / factor))
+
+
+func _queue_layout() -> void:
+	if layout_queued:
+		return
+	layout_queued = true
+	(func() -> void:
+		layout_queued = false
+		_rebuild_player_cards()
+	).call_deferred()
+
+
+func _notification(what: int) -> void:
+	# Godot on Android reports one press of Back twice in the same frame.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and last_back_frame != Engine.get_process_frames():
+		last_back_frame = Engine.get_process_frames()
+		_go_back()
+
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not event is InputEventKey or not event.pressed or event.echo:
+		return
+	match event.keycode:
+		KEY_ESCAPE:
+			_go_back()
+		KEY_F11:
+			TriominoMenus.toggle_fullscreen()
+		KEY_R:
+			_rotate_selected_piece()
+		KEY_C:
+			board.reset_view()
+		_:
+			return
+	get_viewport().set_input_as_handled()
+
+
+## The phone's Back button, or Escape.
+func _go_back() -> void:
+	if tutorial != null:
+		_close_tutorial()
+	elif menus.visible:
+		menus.back()
+	else:
+		menus.open("pause")
+
+
+func _quit_on_phone() -> void:
+	if OS.has_feature("mobile"):
+		get_tree().quit()
+
+
+func _open_tutorial() -> void:
+	tutorial = TriominoTutorial.new(sounds)
+	tutorial.skipped.connect(_close_tutorial)
+	tutorial.finished.connect(_on_tutorial_finished)
+	safe_area.add_child(tutorial)
+
+
+func _on_tutorial_finished() -> void:
+	settings.change("tutorial_done", true)
+	_close_tutorial()
+	if not state.game_started:
+		menus.go_home()
+		menus.open("solo")
+
+
+func _close_tutorial() -> void:
+	tutorial.queue_free()
+	tutorial = null
+
+
 func _build_piece_tray() -> void:
 	for piece_id in piece_definitions.size():
 		var piece := PieceScene.new() as TriominoPiece
-		piece.custom_minimum_size = TRAY_TILE_SIZE
 		piece.configure(piece_id, PieceCatalogScript.typed_numbers(piece_definitions[piece_id]), TRAY_TILE_SIDE)
+		piece.visible = false
 		piece.selected.connect(_on_tray_piece_selected)
-		piece_tray.add_child(piece)
+		piece.turn_requested.connect(_rotate_selected_piece)
+		hud.add_tile(piece)
 		tray_pieces[piece_id] = piece
 
 
 func _on_tray_piece_selected(piece: TriominoPiece) -> void:
-	if not state.game_started:
+	if not state.game_started or piece == selected_tray_piece:
 		return
 	if not _is_local_turn():
-		status_label.text = "Wait for your turn"
-		instructions_label.text = "%s is choosing a piece." % state.current_player_name()
+		_show_message(tr("Wait for your turn"), tr("%s is playing.") % state.current_player_name())
 		return
-	var local_peer_id := multiplayer.get_unique_id()
-	if not state.has_tray_piece(local_peer_id, piece.piece_id):
+	if not state.remaining_piece_ids(_my_id()).has(piece.piece_id):
 		return
-	if state.has_used_piece(local_peer_id, piece.piece_id):
-		return
-	if selected_tray_piece != null:
-		selected_tray_piece.set_selected(false)
+	_deselect_piece()
+	# The player has moved on, so older news can go.
+	game_event_queue.clear()
 	selected_tray_piece = piece
 	piece.set_selected(true)
 	board.select_piece(piece.piece_id, piece.numbers)
-	rotate_button.disabled = false
+	sounds.play("tap")
 	if board.placed_pieces.is_empty():
-		status_label.text = "Great pick! Pop it in the middle ★"
-		instructions_label.text = "Spin it with R if you like, then click the big target."
+		_show_message(tr("Good start"), tr("Tap the middle of the table."))
+	elif piece.can_play_anywhere:
+		_show_message(tr("Where to?"), tr("Tap a glowing spot, or drag the tile there."))
 	else:
-		status_label.text = "Ooh, nice tile!"
-		instructions_label.text = "Green means go! Spin with R until the numbers are happy."
+		_show_message(tr("That one doesn't fit"), tr("Pick a bright tile, or draw."), TriominoStyle.RED)
 
 
+func _deselect_piece() -> void:
+	if selected_tray_piece != null:
+		selected_tray_piece.set_selected(false)
+	selected_tray_piece = null
+	board.clear_selection()
+
+
+## Only for looks: a tile turns by itself to fit the spot it is played on.
 func _rotate_selected_piece() -> void:
 	if selected_tray_piece == null or not _is_local_turn():
 		return
 	selected_tray_piece.rotate_numbers_clockwise()
 	board.select_piece(selected_tray_piece.piece_id, selected_tray_piece.numbers)
-	status_label.text = "Wheee! One spin clockwise ↻"
-	if board.placed_pieces.is_empty():
-		instructions_label.text = "Press R again or click the board to place it\nexactly in the center."
-	else:
-		instructions_label.text = "Green edges match this rotation;\nred edges are blocked."
+	sounds.play("turn")
+
 
 func _draw_from_well() -> void:
 	if not state.game_started or not _is_local_turn():
 		return
-	if state.player_current_turn_draws >= 3:
+	if state.player_current_turn_draws >= TriominoMatchEngine.MAX_DRAWS:
 		return
-	draw_from_well_button.disabled = true
-	network.send_draw_from_well_request()
-	status_label.text = "Checking move…"
-
-
-func _apply_turn_passed(
-	peer_id: int,
-	next_turn: int,
-	updated_scores: Dictionary,
-	penalty_points: int
-) -> void:
-	var previous_local_score := int(state.player_scores.get(multiplayer.get_unique_id(), 0))
-	state.apply_turn_pass(updated_scores, next_turn)
-	board.clear_selection()
-	if selected_tray_piece != null:
-		selected_tray_piece.set_selected(false)
-	selected_tray_piece = null
-	rotate_button.disabled = true
-	var player_name: String = state.players.get(peer_id, "A player")
-	if penalty_points > 0:
-		status_label.text = "%s had no playable tiles and lost %d points." % [player_name, penalty_points]
+	hud.draw_button.disabled = true
+	if online.is_joined():
+		online.send_draw()
 	else:
-		status_label.text = "%s had no playable tile with an empty well." % player_name
-	instructions_label.text = "%s is up next." % state.current_player_name()
-	_update_game_ui()
-	_queue_game_event(
-		"↷",
-		"NO MATCH FOR %s" % player_name.to_upper(),
-		("Automatic pass  •  -%d points  •  %s is up" % [penalty_points, state.current_player_name()])
-		if penalty_points > 0
-		else "Automatic pass  •  %s is up" % state.current_player_name(),
-		Color("#ee6572")
-	)
-	_animate_score_change(previous_local_score, int(state.player_scores.get(multiplayer.get_unique_id(), 0)))
-	_animate_turn_change()
+		network.send_draw_from_well_request()
 
 
-func _unhandled_key_input(event: InputEvent) -> void:
-	if event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_R:
-			_rotate_selected_piece()
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_H:
-			_toggle_hand_tray()
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_F11:
-			_toggle_fullscreen()
-			get_viewport().set_input_as_handled()
-		elif event.keycode == KEY_C:
-			board.reset_view()
-			get_viewport().set_input_as_handled()
+func _on_placement_rejected() -> void:
+	sounds.play("wrong")
+	_show_message(tr("It doesn't fit there"), tr("Tap a glowing spot."), TriominoStyle.RED)
 
 
-func _on_board_view_changed(zoom_percent: int) -> void:
-	zoom_label.text = "%d%%" % zoom_percent
-
-
-func _toggle_fullscreen() -> void:
-	var current_mode := DisplayServer.window_get_mode()
-	var is_fullscreen := current_mode in [
-		DisplayServer.WINDOW_MODE_FULLSCREEN,
-		DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,
-	]
-	DisplayServer.window_set_mode(
-		DisplayServer.WINDOW_MODE_WINDOWED if is_fullscreen else DisplayServer.WINDOW_MODE_FULLSCREEN
-	)
-	_queue_responsive_layout()
-
-
-func _toggle_hand_tray() -> void:
-	hand_tray_open = not hand_tray_open
-	_set_hand_tray_position(true)
-
-
-func _set_hand_tray_position(animate: bool) -> void:
-	if hand_tray_tween != null and hand_tray_tween.is_valid():
-		hand_tray_tween.kill()
-	var target_top := -hand_tray_height if hand_tray_open else -HAND_TRAY_COLLAPSED_HEIGHT
-	var target_bottom := 0.0 if hand_tray_open else hand_tray_height - HAND_TRAY_COLLAPSED_HEIGHT
-	var board_target_bottom := -(hand_tray_height - HAND_TRAY_COLLAPSED_HEIGHT) if hand_tray_open else 0.0
-	var action_target_bottom := target_top - 8.0
-	var action_target_top := action_target_bottom - 50.0
-	if animate:
-		hand_tray_tween = create_tween()
-		hand_tray_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		hand_tray_tween.set_parallel(true)
-		hand_tray_tween.tween_property(hand_panel, "offset_top", target_top, 0.38)
-		hand_tray_tween.tween_property(hand_panel, "offset_bottom", target_bottom, 0.38)
-		hand_tray_tween.tween_property(board_area, "offset_bottom", board_target_bottom, 0.38)
-		hand_tray_tween.tween_property(action_dock, "offset_top", action_target_top, 0.38)
-		hand_tray_tween.tween_property(action_dock, "offset_bottom", action_target_bottom, 0.38)
-	else:
-		hand_panel.offset_top = target_top
-		hand_panel.offset_bottom = target_bottom
-		board_area.offset_bottom = board_target_bottom
-		action_dock.offset_top = action_target_top
-		action_dock.offset_bottom = action_target_bottom
-	_refresh_tray_toggle_copy()
-
-
-func _refresh_tray_toggle_copy() -> void:
-	if hand_tray_open:
-		tray_toggle_button.text = "▼  Hide my tiles  H"
-	elif _is_local_turn():
-		tray_toggle_button.text = "▲  MY TURN! Open  H"
-	else:
-		tray_toggle_button.text = "▲  Show my tiles  H"
-
-
-func _on_main_resized() -> void:
-	_queue_responsive_layout()
-
-
-func _queue_responsive_layout() -> void:
-	if responsive_layout_queued:
-		return
-	responsive_layout_queued = true
-	_apply_responsive_layout.call_deferred()
-
-
-func _apply_responsive_layout() -> void:
-	responsive_layout_queued = false
-	if not is_inside_tree():
-		return
-	_rebuild_player_cards()
-	_update_tray_layout(false)
-	var current_mode := DisplayServer.window_get_mode()
-	var is_fullscreen := current_mode in [
-		DisplayServer.WINDOW_MODE_FULLSCREEN,
-		DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN,
-	]
-	fullscreen_button.text = "↙  Windowed" if is_fullscreen else "□  Fullscreen"
-
-
-func _on_placement_rejected(reason: String) -> void:
-	status_label.text = "Bonk! That spot doesn't fit"
-	instructions_label.text = reason + " Try a green spot or give the tile a spin."
-
-
-func _on_placed_count_changed(count: int) -> void:
-	piece_count_label.text = "%d tile%s on the playmat" % [count, "" if count == 1 else "s"]
-
-
-func _on_reset_pressed() -> void:
-	# Active network matches end only through the rules. This remains available
-	# for the offline board preview used by development tools.
-	if not state.session_active:
-		_reset_board_and_tray()
+# --- Lobby --------------------------------------------------------------------
 
 
 func _host_lobby() -> void:
-	var cleaned_name := _clean_display_name(name_edit.text)
+	var cleaned_name := _clean_display_name(menus.name_edit.text)
 	if cleaned_name.is_empty():
-		lobby_status_label.text = "Enter a display name first."
+		menus.show_status(tr("Enter your name first."))
 		return
-	var lobby_code: String = LobbyCodeScript.encode(address_edit.text.strip_edges(), network_port)
+	var lobby_code: String = LobbyCodeScript.encode(menus.address_edit.text.strip_edges(), network_port)
 	if lobby_code.is_empty():
-		lobby_status_label.text = "Enter a valid IPv4 address, such as 127.0.0.1 or 192.168.1.20."
+		menus.show_status(tr("Enter a valid address, such as 192.168.1.20."))
 		return
 	var error := network.host(network_port, MAX_PLAYERS)
 	if error != OK:
-		lobby_status_label.text = "Could not host on UDP port %d (error %d)." % [network_port, error]
+		menus.show_status(tr("Could not create a table (error %d).") % error)
 		return
 	local_display_name = cleaned_name
 	state.create_host(cleaned_name)
-	lobby_code_edit.text = lobby_code
-	lobby_status_label.text = "Lobby ready. Share this code, then start when everyone has joined."
+	menus.lobby_code_edit.text = lobby_code
+	menus.show_status(tr("Waiting for friends to join."))
+	menus.open("table")
 	_refresh_lobby_ui()
 
 
 func _join_lobby() -> void:
-	var cleaned_name := _clean_display_name(name_edit.text)
+	var cleaned_name := _clean_display_name(menus.name_edit.text)
 	if cleaned_name.is_empty():
-		lobby_status_label.text = "Enter a display name first."
+		menus.show_status(tr("Enter your name first."))
 		return
-	var decoded: Dictionary = LobbyCodeScript.decode(lobby_code_edit.text)
+	var decoded: Dictionary = LobbyCodeScript.decode(menus.lobby_code_edit.text)
 	if not decoded.ok:
-		lobby_status_label.text = decoded.error
+		menus.show_status(tr(decoded.error))
 		return
 	var error := network.join(decoded.address, decoded.port)
 	if error != OK:
-		lobby_status_label.text = "Could not begin connecting (error %d)." % error
+		menus.show_status(tr("Could not connect (error %d).") % error)
 		return
 	local_display_name = cleaned_name
 	state.session_active = true
-	lobby_status_label.text = "Connecting to %s…" % decoded.address
+	menus.show_status(tr("Connecting…"))
+	menus.open("table")
 	_refresh_lobby_ui()
 
 
 func _on_connected_to_server() -> void:
 	network.send_register_player(local_display_name)
-	lobby_status_label.text = "Connected. Waiting for the host."
 
 
 func _on_register_player_requested(peer_id: int, requested_name: String) -> void:
 	if not multiplayer.is_server():
 		return
-	if state.game_started:
+	if engine.is_match_active():
 		network.reject_join_for(peer_id, "This lobby already has a match in progress.")
 		return
 	if state.players.size() >= MAX_PLAYERS and not state.players.has(peer_id):
@@ -437,181 +381,224 @@ func _on_register_player_requested(peer_id: int, requested_name: String) -> void
 
 
 func _on_join_rejected(reason: String) -> void:
-	_leave_lobby(false)
-	lobby_status_label.text = reason
+	_leave_lobby(tr(reason))
 
 
 func _apply_lobby_state(new_players: Dictionary, new_order: Array[int], new_wins: Dictionary) -> void:
 	state.apply_lobby(new_players, new_order, new_wins)
-	lobby_status_label.text = "Lobby ready. Waiting for the host to start."
-	if multiplayer.is_server():
-		lobby_status_label.text = "Lobby ready. Share the code and start when everyone has joined."
+	menus.show_status(
+		tr("Start when everyone is here.") if multiplayer.is_server() else tr("You're in.")
+	)
 	_refresh_lobby_ui()
 
 
 func _start_game() -> void:
-	if not multiplayer.is_server() or not state.session_active:
+	if online.is_joined():
+		online.send_start(settings.match_length == 1)
 		return
-	if state.players.size() < 2:
-		lobby_status_label.text = "At least two players are required to start a match."
-		return
-	_begin_new_round()
+	if multiplayer.is_server() and state.session_active and state.players.size() >= 2:
+		_begin_match()
 
 
-func _begin_new_round() -> void:
-	dealer.configure_for_player_count(state.players.size())
-	var starting_peer_id := dealer.choose_starting_player(state.player_order, piece_definitions)
-	var round_order := _order_starting_with(state.player_order, starting_peer_id)
-	var fresh_scores: Dictionary = {}
-	for peer_id in round_order:
-		fresh_scores[peer_id] = 0
-	var fresh_trays := dealer.deal(piece_definitions.size(), round_order)
-	network.broadcast_round_started(
-		round_order,
-		fresh_scores,
-		fresh_trays,
-		dealer.piece_well.size()
+func _begin_match() -> void:
+	var target := (
+		TriominoMatchEngine.CLASSIC_TARGET if settings.match_length == 1 else TriominoMatchEngine.QUICK_MATCH
 	)
+	_publish(engine.start_match(state.player_order, target))
+
+
+func _start_solo_match() -> void:
+	_seat_solo_players(settings.opponents + 1, settings.level)
+	_begin_match()
+
+
+func _seat_solo_players(bot_count: int, level: int) -> void:
+	local_display_name = _clean_display_name(settings.player_name)
+	if local_display_name.is_empty():
+		local_display_name = tr("You")
+	state.create_host(local_display_name)
+	bot_levels.clear()
+	for index in bot_count:
+		var bot_id := index + 2
+		state.register_player(bot_id, tr("Bot %d") % (index + 1))
+		bot_levels[bot_id] = level
+
+
+func _resume_solo_match() -> void:
+	var level := saved_match.restore(engine)
+	if level < 0:
+		menus.offer_resume(false)
+		return
+	_seat_solo_players(engine.order.size() - 1, level)
+	if engine.phase == TriominoMatchEngine.Phase.ROUND_OVER:
+		_publish(engine.start_next_round())
+		return
+	state.begin_round(engine.order, engine.scores, engine.hands, engine.well_count())
+	state.current_turn_index = engine.turn_index
+	state.player_current_turn_draws = engine.draws_this_turn
+	_show_match()
+	for cell: Vector3i in engine.grid.tiles:
+		_put_back_tile(cell, engine.grid.tiles[cell])
+	_update_game_ui()
+	_queue_game_event(tr("Welcome back!"), "", TriominoStyle.SUN)
+	_schedule_bot_turn()
+
+
+func _put_back_tile(cell: Vector3i, numbers: Array) -> void:
+	var typed := PieceCatalogScript.typed_numbers(numbers)
+	board.commit_network_piece(engine.piece_id_of(typed), typed, cell)
+
+
+## Saves the match against the computer, or forgets it once it is over.
+func _save_solo_match() -> void:
+	if bot_levels.is_empty():
+		return
+	if engine.is_match_active():
+		saved_match.store(engine, bot_levels.values()[0])
+	else:
+		saved_match.clear()
+	menus.offer_resume(engine.is_match_active())
+
+
+# --- The host's referee -------------------------------------------------------
+
+
+## Sends the referee's events to every player, then lets a computer opponent
+## move if it is next.
+func _publish(result: Dictionary) -> void:
+	for event: Dictionary in result.events:
+		match event.type:
+			"round_started":
+				network.broadcast_round_started(
+					event.order, event.scores, event.hands, event.well_count, event.round, event.target
+				)
+			"placed":
+				network.broadcast_placement(
+					event.player_id, event.piece_id, event.numbers, event.cell,
+					event.breakdown, event.scores, event.turn_index
+				)
+			"drawn":
+				network.broadcast_piece_drawn(event.player_id, event.piece_id, event.well_count)
+			"passed":
+				network.broadcast_turn_passed(event.player_id, event.turn_index, event.scores, event.penalty)
+			"player_left":
+				network.broadcast_player_state(
+					state.players, event.order, event.scores, state.player_wins, event.turn_index,
+					state.game_started, event.draws_this_turn, event.well_count
+				)
+			"round_ended":
+				network.broadcast_match_ended(_result_with_wins(event))
+	_save_solo_match()
+	_schedule_bot_turn()
+
+
+func _result_with_wins(event: Dictionary) -> Dictionary:
+	var result := event.duplicate()
+	var updated_wins := state.player_wins.duplicate()
+	for winner_id in event.match_winner_ids:
+		updated_wins[winner_id] = int(updated_wins.get(winner_id, 0)) + 1
+	result["wins"] = updated_wins
+	return result
+
+
+func _schedule_bot_turn() -> void:
+	bot_turn_token += 1
+	if not bot_levels.has(engine.current_player()) or not is_inside_tree():
+		return
+	var token := bot_turn_token
+	await get_tree().create_timer(BOT_THINKING_SECONDS).timeout
+	# Anything that happened meanwhile (leaving, a new match) cancels this turn.
+	if token == bot_turn_token:
+		_play_bot_turn()
+
+
+func _play_bot_turn() -> void:
+	var bot_id := engine.current_player()
+	var action := TriominoBotPlayer.choose_action(engine.view_for(bot_id), bot_levels[bot_id], bot_rng)
+	if action.type == "play":
+		_publish(engine.play(bot_id, action.piece_id, action.numbers, action.cell))
+	else:
+		_publish(engine.draw(bot_id))
+
+
+func _process_play_request(peer_id: int, piece_id: int, numbers: Array[int], cell: Vector3i) -> void:
+	_publish_or_reject(peer_id, engine.play(peer_id, piece_id, numbers, cell))
+
+
+func _process_draw_from_well_requested(peer_id: int) -> void:
+	_publish_or_reject(peer_id, engine.draw(peer_id))
+
+
+func _publish_or_reject(peer_id: int, result: Dictionary) -> void:
+	if result.ok:
+		_publish(result)
+	else:
+		network.reject_move_for(peer_id, result.error)
+
+
+func _on_peer_disconnected(peer_id: int) -> void:
+	if not multiplayer.is_server() or not state.players.has(peer_id):
+		return
+	var player_name := str(state.players[peer_id])
+	state.remove_player(peer_id)
+	if engine.is_match_active():
+		_publish(engine.remove_player(peer_id))
+		_queue_game_event(
+			tr("%s left") % player_name, tr("Their tiles can be drawn again."), TriominoStyle.RED
+		)
+	else:
+		network.broadcast_player_state(
+			state.players, state.player_order, state.player_scores, state.player_wins,
+			state.current_turn_index, state.game_started, 0, state.well_piece_count
+		)
+
+
+# --- Events from the host -----------------------------------------------------
 
 
 func _apply_round_started(
 	new_order: Array[int],
 	fresh_scores: Dictionary,
 	fresh_trays: Dictionary,
-	well_piece_count: int
+	well_piece_count: int,
+	round_number: int = 1,
+	target_score: int = 0
 ) -> void:
 	state.begin_round(new_order, fresh_scores, fresh_trays, well_piece_count)
-	if not state.player_order.is_empty() and state.player_tray_piece_ids.has(state.player_order[0]):
-		dealer.pieces_per_player = state.player_tray_piece_ids[state.player_order[0]].size()
-	lobby_overlay.visible = false
-	win_overlay.visible = false
+	_show_match()
+	_update_game_ui()
+	_queue_game_event(
+		tr("Round %d") % round_number if target_score > 0 else tr("Here we go!"),
+		tr("You drew the highest tile, so you start.") if _is_local_turn()
+		else tr("%s drew the highest tile and starts.") % state.current_player_name(),
+		TriominoStyle.SUN
+	)
+
+
+func _show_match() -> void:
+	if online.is_joined():
+		menus.leave_note.text = "You can't come back to it. The computer will play for you."
+	elif bot_levels.is_empty():
+		menus.leave_note.text = "You can't come back to it."
+	else:
+		menus.leave_note.text = "It's saved. You can continue it later."
+	menus.close()
 	_reset_board_and_tray()
 	_set_game_controls_enabled(true)
-	_update_game_ui()
-	_queue_game_event(
-		"★",
-		"MATCH START!",
-		"%s won the starting draw and plays first." % state.current_player_name(),
-		Color("#ffd34e")
-	)
-	_animate_turn_change()
 
 
-func _on_board_placement_requested(
-	piece_id: int,
-	numbers: Array[int],
-	center_offset: Vector2,
-	rotation: float
-) -> void:
+func _on_board_placement_requested(piece_id: int, numbers: Array[int], cell: Vector3i) -> void:
 	if not state.game_started or not _is_local_turn():
 		return
-	network.send_play_request(piece_id, numbers, center_offset, rotation)
-	status_label.text = "Checking move…"
-
-func _process_draw_from_well_requested(
-	peer_id: int
-) -> void:
-	if not state.game_started or peer_id != state.current_player_id():
-		network.reject_move_for(peer_id, "It is not your turn.")
-		return
-	if state.player_current_turn_draws >= 3:
-		network.reject_move_for(peer_id, "The player can't draw anymore from the well this turn.")
-		return
-	if not dealer.has_pieces_in_well():
-		network.reject_move_for(peer_id, "The piece well is empty.")
-		return
-	var piece_id := dealer.draw_piece_from_well()
-	if piece_id < 0:
-		network.reject_move_for(peer_id, "The piece well is empty.")
-		return
-	var next_draw_count := state.player_current_turn_draws + 1
-	var has_playable_piece := _player_has_playable_piece(peer_id, piece_id)
-	network.broadcast_piece_drawn(peer_id, piece_id, dealer.piece_well.size())
-	if has_playable_piece:
-		return
-	if next_draw_count == 3:
-		_pass_current_turn(peer_id, scoring.draw_penalty(next_draw_count, true))
-	elif dealer.piece_well.is_empty():
-		# Charge only the tiles actually drawn. The 10-point failure surcharge is
-		# reserved for a complete three-draw failure.
-		_pass_current_turn(peer_id, scoring.draw_penalty(next_draw_count, false))
-
-
-func _apply_piece_drawn(peer_id: int, piece_id: int, well_piece_count: int) -> void:
-	state.add_piece_to_tray(peer_id, piece_id)
-	state.well_piece_count = well_piece_count
-	state.player_current_turn_draws += 1
-	var player_name: String = state.players.get(peer_id, "A player")
-	status_label.text = "%s grabbed a mystery tile!" % player_name
-	if peer_id == multiplayer.get_unique_id():
-		var drawn_piece: TriominoPiece = tray_pieces[piece_id]
-		drawn_piece.visible = true
-		drawn_piece.set_available(state.game_started)
-		_sync_tray_order()
-		instructions_label.text = "The new piece was added to your tray. You may still place a piece."
+	if online.is_joined():
+		online.send_play(piece_id, numbers, cell)
 	else:
-		instructions_label.text = "%s is still choosing a piece." % player_name
-	draw_count_label.text = "%d / 3" % state.player_current_turn_draws
-	_update_game_ui()
-	_queue_game_event(
-		"◆",
-		"%s DREW A TILE" % player_name.to_upper(),
-		"Mystery draw %d of 3  •  %d left in the well" % [state.player_current_turn_draws, well_piece_count],
-		Color("#67d5c0")
-	)
-	_animate_draw.call_deferred(peer_id, piece_id)
-
-func _process_play_request(
-	peer_id: int,
-	piece_id: int,
-	numbers: Array[int],
-	center_offset: Vector2,
-	rotation: float
-) -> void:
-	if not state.game_started or peer_id != state.current_player_id():
-		network.reject_move_for(peer_id, "It is not your turn.")
-		return
-	if piece_id < 0 or piece_id >= piece_definitions.size():
-		network.reject_move_for(peer_id, "That piece does not exist.")
-		return
-	if not state.has_tray_piece(peer_id, piece_id):
-		network.reject_move_for(peer_id, "That piece is not in your tray.")
-		return
-	if state.has_used_piece(peer_id, piece_id):
-		network.reject_move_for(peer_id, "That piece is no longer available.")
-		return
-	if not PieceCatalogScript.is_valid_rotation(piece_definitions[piece_id], numbers):
-		network.reject_move_for(peer_id, "That piece rotation is invalid.")
-		return
-	if not board.is_network_placement_legal(center_offset, rotation, numbers):
-		network.reject_move_for(peer_id, "That placement does not match the board.")
-		return
-	var board_features := board.get_placement_features(center_offset, rotation)
-	var score_breakdown := scoring.placement_score(numbers, board_features, state.player_current_turn_draws)
-	var updated_scores := state.player_scores.duplicate()
-	updated_scores[peer_id] = int(updated_scores.get(peer_id, 0)) + int(score_breakdown.total)
-	var next_turn := (state.current_turn_index + 1) % state.player_order.size()
-	network.broadcast_placement(
-		peer_id,
-		piece_id,
-		numbers,
-		center_offset,
-		rotation,
-		score_breakdown,
-		updated_scores,
-		next_turn
-	)
-	if _remaining_piece_count(peer_id) == 0:
-		_finish_match_from_empty_tray(peer_id)
-	elif dealer.piece_well.is_empty():
-		_resolve_empty_well_turns()
-
+		network.send_play_request(piece_id, numbers, cell)
 
 
 func _on_move_rejected(reason: String) -> void:
-	status_label.text = "Oopsie! Try another move"
-	instructions_label.text = reason
-	_queue_game_event("×", "BONK! THAT DOESN'T FIT", reason, Color("#ee6572"))
+	sounds.play("wrong")
+	_queue_game_event(tr("Try another move"), tr(reason), TriominoStyle.RED)
 	_update_draw_button()
 
 
@@ -619,221 +606,161 @@ func _apply_placement(
 	peer_id: int,
 	piece_id: int,
 	numbers: Array[int],
-	center_offset: Vector2,
-	rotation: float,
+	cell: Vector3i,
 	score_breakdown: Dictionary,
 	updated_scores: Dictionary,
 	next_turn: int
 ) -> void:
-	var previous_local_score := int(state.player_scores.get(multiplayer.get_unique_id(), 0))
 	if not state.apply_placement(peer_id, piece_id, updated_scores, next_turn):
 		return
-	board.commit_network_piece(piece_id, numbers, center_offset, rotation)
-	var placed_piece: TriominoPiece = tray_pieces[piece_id]
-	if peer_id == multiplayer.get_unique_id():
-		placed_piece.set_selected(false)
+	board.commit_network_piece(piece_id, numbers, cell)
+	_deselect_piece()
+	if peer_id == _my_id():
+		var placed_piece: TriominoPiece = tray_pieces[piece_id]
 		placed_piece.set_available(false)
 		placed_piece.visible = false
-	if selected_tray_piece != null:
-		selected_tray_piece.set_selected(false)
-	selected_tray_piece = null
-	rotate_button.disabled = true
-	var player_name: String = state.players.get(peer_id, "A player")
-	status_label.text = "%s got %d points! ✦" % [player_name, int(score_breakdown.total)]
-	if int(score_breakdown.bonus) > 0:
-		instructions_label.text = "%d tile points + %d %s bonus" % [
-			int(score_breakdown.tile_points),
-			int(score_breakdown.bonus),
-			score_breakdown.bonus_label
-		]
-	else:
-		instructions_label.text = "%d points from the tile." % int(score_breakdown.tile_points)
+	var bonus := int(score_breakdown.bonus)
+	sounds.play("bonus" if bonus > 0 else "place")
+	sounds.vibrate(25)
+	var details: Array[String] = []
+	if bonus > 0:
+		details.append("%s! +%d" % [tr(score_breakdown.bonus_label.capitalize()), bonus])
 	var draw_penalty := int(score_breakdown.get("draw_penalty", 0))
 	if draw_penalty > 0:
-		instructions_label.text += " − %d draw points." % draw_penalty
-	var local_peer_id := multiplayer.get_unique_id()
-
+		details.append(tr("%d for drawing") % -draw_penalty)
 	_update_game_ui()
 	_queue_game_event(
-		"▲",
-		"%s PLAYS!  %s%d" % [
-			player_name.to_upper(),
-			"+" if int(score_breakdown.total) >= 0 else "",
-			int(score_breakdown.total),
-		],
-		instructions_label.text,
-		Color("#ffd34e") if int(score_breakdown.total) >= 0 else Color("#ee6572")
+		"%s: %+d" % [_shown_name(peer_id), int(score_breakdown.total)],
+		"  •  ".join(details),
+		TriominoStyle.SUN if int(score_breakdown.total) >= 0 else TriominoStyle.RED
 	)
-	_animate_score_change(previous_local_score, int(state.player_scores.get(local_peer_id, 0)))
-	_animate_turn_change()
+	_punch_card(peer_id)
 
 
-func _pass_current_turn(peer_id: int, penalty_points: int) -> void:
-	if not multiplayer.is_server() or not state.game_started or peer_id != state.current_player_id():
-		return
-	var updated_scores := state.player_scores.duplicate()
-	updated_scores[peer_id] = int(updated_scores.get(peer_id, 0)) - penalty_points
-	var next_turn := (state.current_turn_index + 1) % state.player_order.size()
-	network.broadcast_turn_passed(peer_id, next_turn, updated_scores, penalty_points)
-	if dealer.piece_well.is_empty():
-		_resolve_empty_well_turns()
-
-
-func _resolve_empty_well_turns() -> void:
-	if not multiplayer.is_server() or not state.game_started or not dealer.piece_well.is_empty():
-		return
-	if _all_players_blocked():
-		_finish_blocked_match()
-		return
-
-	# With no tiles left to draw, individual players who cannot match simply
-	# lose their turn without a penalty. Stop as soon as a playable tray is up.
-	var checked_players := 0
-	while (
-		state.game_started
-		and checked_players < state.player_order.size()
-		and not _player_has_playable_piece(state.current_player_id())
-	):
-		var skipped_peer_id := state.current_player_id()
-		var next_turn := (state.current_turn_index + 1) % state.player_order.size()
-		network.broadcast_turn_passed(skipped_peer_id, next_turn, state.player_scores, 0)
-		checked_players += 1
-
-
-func _all_players_blocked() -> bool:
-	if state.player_order.is_empty():
-		return false
-	for peer_id in state.player_order:
-		if _player_has_playable_piece(peer_id):
-			return false
-	return true
-
-
-func _finish_match_from_empty_tray(finisher_peer_id: int) -> void:
-	if not multiplayer.is_server() or not state.game_started:
-		return
-	var remaining_values := _remaining_tray_values()
-	var adjustment := scoring.finishing_adjustment(finisher_peer_id, remaining_values)
-	var updated_scores := state.player_scores.duplicate()
-	updated_scores[finisher_peer_id] = int(updated_scores.get(finisher_peer_id, 0)) + adjustment
-	_finalize_match(
-		finisher_peer_id,
-		"empty_tray",
-		updated_scores,
-		remaining_values,
-		{finisher_peer_id: adjustment}
+func _apply_piece_drawn(peer_id: int, piece_id: int, well_piece_count: int) -> void:
+	if piece_id < 0:
+		piece_id = state.next_hidden_id(peer_id)
+	state.add_piece_to_tray(peer_id, piece_id)
+	state.well_piece_count = well_piece_count
+	state.player_current_turn_draws += 1
+	sounds.play("draw")
+	var is_local := peer_id == _my_id()
+	if is_local:
+		var drawn_piece: TriominoPiece = tray_pieces[piece_id]
+		drawn_piece.visible = true
+		drawn_piece.set_available(state.game_started)
+		_sync_tray_order()
+	_update_game_ui()
+	_queue_game_event(
+		tr("You drew a tile") if is_local else tr("%s drew a tile") % _shown_name(peer_id),
+		tr("%d points") % (-5 * state.player_current_turn_draws),
+		TriominoStyle.MINT
 	)
+	_animate_draw.call_deferred(peer_id, piece_id)
 
 
-func _finish_blocked_match() -> void:
-	if not multiplayer.is_server() or not state.game_started:
-		return
-	var remaining_values := _remaining_tray_values()
-	var round_winner_peer_id := scoring.blocked_round_winner(state.player_order, remaining_values)
-	if round_winner_peer_id < 0:
-		return
-	var adjustment := scoring.blocked_round_adjustment(round_winner_peer_id, remaining_values)
-	var updated_scores := state.player_scores.duplicate()
-	updated_scores[round_winner_peer_id] = int(updated_scores.get(round_winner_peer_id, 0)) + adjustment
-	_finalize_match(
-		round_winner_peer_id,
-		"blocked",
-		updated_scores,
-		remaining_values,
-		{round_winner_peer_id: adjustment}
-	)
-
-
-func _remaining_tray_values() -> Dictionary:
-	var values: Dictionary = {}
-	for peer_id in state.player_order:
-		values[peer_id] = scoring.remaining_tray_value(
-			state.player_tray_piece_ids.get(peer_id, []),
-			state.used_piece_ids_by_player.get(peer_id, {}),
-			piece_definitions
-		)
-	return values
-
-
-func _finalize_match(
-	round_winner_peer_id: int,
-	end_reason: String,
+func _apply_turn_passed(
+	peer_id: int,
+	next_turn: int,
 	updated_scores: Dictionary,
-	remaining_values: Dictionary,
-	score_adjustments: Dictionary
+	penalty_points: int
 ) -> void:
-	var match_winner_ids := _highest_scoring_players(updated_scores)
-	var updated_wins := state.player_wins.duplicate()
-	for winner_peer_id in match_winner_ids:
-		updated_wins[winner_peer_id] = int(updated_wins.get(winner_peer_id, 0)) + 1
-	network.broadcast_match_ended({
-		"round_winner_id": round_winner_peer_id,
-		"match_winner_ids": match_winner_ids,
-		"end_reason": end_reason,
-		"scores": updated_scores,
-		"wins": updated_wins,
-		"remaining_values": remaining_values,
-		"score_adjustments": score_adjustments,
-	})
-
-
-func _highest_scoring_players(scores: Dictionary) -> Array[int]:
-	var winners: Array[int] = []
-	var highest_score := -1_000_000
-	for peer_id in state.player_order:
-		var player_score := int(scores.get(peer_id, 0))
-		if player_score > highest_score:
-			highest_score = player_score
-			winners = [peer_id]
-		elif player_score == highest_score:
-			winners.append(peer_id)
-	return winners
+	state.apply_turn_pass(updated_scores, next_turn)
+	_deselect_piece()
+	_update_game_ui()
+	_queue_game_event(
+		tr("You can't play") if peer_id == _my_id()
+		else tr("%s can't play") % _shown_name(peer_id),
+		tr("Three draws and no luck: %d points.") % -penalty_points if penalty_points > 0
+		else tr("There are no tiles left to draw."),
+		TriominoStyle.RED
+	)
+	if penalty_points > 0:
+		_punch_card(peer_id)
 
 
 func _apply_match_ended(result: Dictionary) -> void:
 	var updated_scores: Dictionary = result.get("scores", {})
-	var updated_wins: Dictionary = result.get("wins", {})
-	state.apply_match_result(updated_scores, updated_wins)
-	board.clear_selection()
-	if selected_tray_piece != null:
-		selected_tray_piece.set_selected(false)
-	selected_tray_piece = null
+	var match_over: bool = result.get("match_over", true)
+	_is_match_over = match_over
+	state.apply_round_result(updated_scores, result.get("wins", {}), match_over)
+	_deselect_piece()
 	_set_game_controls_enabled(false)
-	var match_winner_ids: Array = result.get("match_winner_ids", [])
-	var winner_copy := _player_names(match_winner_ids)
-	turn_label.text = "%s WINS THE MATCH!" % winner_copy.to_upper() if match_winner_ids.size() == 1 else "MATCH TIED!"
-	win_eyebrow_label.text = "★  MATCH COMPLETE  ★"
-	winner_name_label.text = (
-		"%s WINS!" % winner_copy.to_upper()
-		if match_winner_ids.size() == 1
-		else "%s TIE!" % winner_copy.to_upper()
-	)
-	win_summary_label.text = _format_match_leaderboard(result)
-	lobby_status_label.text = "%s won the last match." % winner_copy if match_winner_ids.size() == 1 else "The last match ended in a tie."
-	continue_to_lobby_button.text = "Continue to lobby"
-	lobby_overlay.visible = false
-	win_overlay.visible = true
+	total_score = int(updated_scores.get(_my_id(), 0))
+	_rebuild_player_cards()
+	if tutorial != null:
+		_close_tutorial()
+
+	var winner_ids: Array = result.get("match_winner_ids", [])
+	var local_won := winner_ids.has(_my_id())
+	var title := tr("Round %d is over") % int(result.get("round", 1))
+	if match_over and winner_ids.size() > 1:
+		title = tr("It's a tie!")
+	elif match_over:
+		title = tr("You win!") if local_won else tr("%s wins!") % _shown_name(winner_ids[0])
+	sounds.play("win" if match_over and local_won else "your_turn")
+	menus.show_results(title, _result_summary(result), _result_rows(result))
+
+	var is_host := _is_host()
+	var is_with_friends := bot_levels.is_empty() and not _is_quick_match()
+	if not match_over:
+		menus.continue_button.text = "Next round" if is_host else "Waiting for the host…"
+	else:
+		menus.continue_button.text = "Back to the table" if is_with_friends else "Play again"
+	menus.continue_button.disabled = not match_over and not is_host
+	menus.results_home_button.text = "Leave" if is_with_friends else "Home"
 	_refresh_lobby_ui()
 
 
-func _continue_after_win() -> void:
-	win_overlay.visible = false
-	lobby_overlay.visible = true
-	_refresh_lobby_ui()
+func _continue_after_results() -> void:
+	if online.is_joined() and not _is_match_over:
+		online.send_next_round()
+	elif _is_quick_match():
+		_leave_lobby()
+		_find_quick_match()
+	elif online.is_joined():
+		menus.open_only("table")
+		_refresh_lobby_ui()
+	elif multiplayer.is_server() and engine.phase == TriominoMatchEngine.Phase.ROUND_OVER:
+		_publish(engine.start_next_round())
+	elif not bot_levels.is_empty():
+		_begin_match()
+	else:
+		menus.open_only("table")
+		_refresh_lobby_ui()
 
 
-func _on_peer_disconnected(peer_id: int) -> void:
-	if not multiplayer.is_server() or not state.players.has(peer_id):
-		return
-	state.remove_player(peer_id)
-	network.broadcast_player_state(
-		state.players,
-		state.player_order,
-		state.player_scores,
-		state.player_wins,
-		state.current_turn_index,
-		state.game_started
+func _result_summary(result: Dictionary) -> String:
+	match result.get("end_reason", ""):
+		"empty_tray":
+			var finisher_id := int(result.get("round_winner_id", -1))
+			var adjustments: Dictionary = result.get("score_adjustments", {})
+			var from_others := int(adjustments.get(finisher_id, 0)) - 25
+			if finisher_id == _my_id():
+				return tr("You went out: +25, plus %d from the other hands.") % from_others
+			return tr("%s went out: +25, plus %d from the other hands.") % [_shown_name(finisher_id), from_others]
+		"blocked":
+			return tr("Nobody can move. Everyone loses what is left in their hand.")
+		"opponents_left":
+			return tr("Everyone else left.")
+	return ""
+
+
+func _result_rows(result: Dictionary) -> Array[Dictionary]:
+	var scores: Dictionary = result.get("scores", {})
+	var left: Dictionary = result.get("remaining_values", {})
+	var winner_ids: Array = result.get("match_winner_ids", [])
+	var rows: Array[Dictionary] = []
+	for index in state.player_order.size():
+		var peer_id := state.player_order[index]
+		rows.append({
+			"index": index, "name": _shown_name(peer_id), "score": int(scores.get(peer_id, 0)),
+			"left": int(left.get(peer_id, 0)), "winner": winner_ids.has(peer_id),
+		})
+	rows.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		return a.score > b.score if a.score != b.score else a.index < b.index
 	)
+	return rows
 
 
 func _apply_player_state(
@@ -842,7 +769,9 @@ func _apply_player_state(
 	new_scores: Dictionary,
 	new_wins: Dictionary,
 	new_turn_index: int,
-	round_in_progress: bool
+	round_in_progress: bool,
+	draws_this_turn: int,
+	well_piece_count: int
 ) -> void:
 	state.apply_player_snapshot(
 		new_players,
@@ -850,41 +779,236 @@ func _apply_player_state(
 		new_scores,
 		new_wins,
 		new_turn_index,
-		round_in_progress
+		round_in_progress,
+		draws_this_turn,
+		well_piece_count
 	)
 	_refresh_lobby_ui()
 	_update_game_ui()
 
 
 func _on_connection_failed() -> void:
-	_leave_lobby(false)
-	lobby_status_label.text = "Connection failed. Check the code and the host's firewall/port forwarding."
+	_leave_lobby(tr("Could not connect. Check the code, and that you are on the same Wi-Fi."))
 
 
 func _on_server_disconnected() -> void:
-	_leave_lobby(false)
-	lobby_status_label.text = "The host disconnected."
+	_leave_lobby(tr("The host left."))
 
 
-func _leave_lobby(show_default_message: bool = true) -> void:
+## Back to the home screen, or to the friends screen when there is a reason to
+## show.
+func _leave_lobby(reason: String = "") -> void:
+	var was_on_wifi := network.is_connected_to_others()
 	network.close()
+	online.leave()
+	hud.turn_left = -1.0
 	state.clear()
-	dealer.clear()
-	lobby_overlay.visible = true
-	win_overlay.visible = false
+	engine.reset()
+	bot_levels.clear()
+	bot_turn_token += 1
+	game_event_queue.clear()
 	_reset_board_and_tray()
 	_set_game_controls_enabled(false)
-	if show_default_message:
-		lobby_status_label.text = "Host a lobby or join one with a code."
+	menus.show_status(reason)
+	menus.offer_rejoin(online.can_rejoin())
+	menus.go_home()
+	if not reason.is_empty():
+		menus.open("friends")
+		if was_on_wifi:
+			menus.open("wifi")
+
+
+# --- Online -------------------------------------------------------------------
+
+
+func _find_quick_match() -> void:
+	online.find_match()
+	menus.show_waiting("Connecting…")
+
+
+func _create_online_table() -> void:
+	var player_name := _clean_display_name(menus.name_edit.text)
+	if player_name.is_empty():
+		menus.show_status(tr("Enter your name first."))
+		return
+	online.create_table(player_name)
+	menus.show_waiting("Connecting…")
+
+
+func _join_online_table() -> void:
+	var player_name := _clean_display_name(menus.name_edit.text)
+	if player_name.is_empty():
+		menus.show_status(tr("Enter your name first."))
+		return
+	var code := menus.room_code_edit.text.to_upper().replace(" ", "").replace("-", "")
+	if code.is_empty():
+		menus.show_status(tr("Enter the code of the table."))
+		return
+	online.join_table(code, player_name)
+	menus.show_waiting("Connecting…")
+
+
+func _rejoin_online_table() -> void:
+	menus.show_waiting("Connecting…")
+	online.rejoin()
+
+
+func _on_online_queued() -> void:
+	menus.show_waiting("Looking for someone to play…")
+	var search := online.search_id
+	await get_tree().create_timer(QUICK_PATIENCE_SECONDS).timeout
+	if online.is_queued and online.search_id == search:
+		menus.show_waiting("Nobody is free yet. Still looking…", "Play the computer instead")
+
+
+func _on_waiting_action() -> void:
+	if online.is_joined():
+		online.send_back()
+	else:
+		_leave_lobby()
+		menus.open("solo")
+
+
+func _on_online_room_changed(room: Dictionary) -> void:
+	state.session_active = true
+	menus.show_status("")
+	var names: Dictionary = {}
+	var order: Array[int] = []
+	var wins: Dictionary = {}
+	for seat: Dictionary in room.seats:
+		names[seat.id] = tr(seat.name) if room.quick else seat.name
+		wins[seat.id] = seat.wins
+		order.append(seat.id)
+	if room.in_match:
+		_announce_absences(room.seats)
+		state.players = names
+	else:
+		state.apply_lobby(names, order, wins)
+		if not room.quick and menus.current() != "results":
+			menus.open_only("table")
+		elif room.quick and menus.current() == "waiting" and room.is_over:
+			# The match ended while this player was away, and there is nothing to return to.
+			_leave_lobby(tr("That match is over."))
+			return
 	_refresh_lobby_ui()
+	_refresh_online_overlay()
+
+
+func _announce_absences(seats: Array) -> void:
+	for seat: Dictionary in seats:
+		var is_absent: bool = seat.computer or not seat.connected
+		if seat.id == online.seat_id or is_absent == _absent_seats.has(seat.id):
+			continue
+		if is_absent:
+			_absent_seats[seat.id] = true
+			_queue_game_event(
+				tr("%s left") % _shown_name(seat.id) if seat.computer
+				else tr("%s lost connection") % _shown_name(seat.id),
+				tr("The computer plays for them.") if seat.computer
+				else tr("The computer plays for them until they return."),
+				TriominoStyle.LILAC
+			)
+		else:
+			_absent_seats.erase(seat.id)
+			_queue_game_event(tr("%s is back") % _shown_name(seat.id), "", TriominoStyle.MINT)
+
+
+func _on_online_events(events: Array) -> void:
+	for event: Dictionary in events:
+		match event.type:
+			"round_started":
+				_absent_seats.clear()
+				_apply_round_started(
+					PieceCatalogScript.typed_numbers(event.order), event.scores,
+					TriominoGameState.trays_with_hidden(online.seat_id, event.hand, event.hand_counts),
+					event.well_count, event.round, event.target
+				)
+			"placed":
+				_apply_placement(
+					event.player_id, event.piece_id, PieceCatalogScript.typed_numbers(event.numbers),
+					event.cell, event.breakdown, event.scores, event.turn_index
+				)
+			"drawn":
+				_apply_piece_drawn(event.player_id, event.piece_id, event.well_count)
+			"passed":
+				_apply_turn_passed(event.player_id, event.turn_index, event.scores, event.penalty)
+			"round_ended":
+				_apply_match_ended(event)
+	_was_hurried = false
+	_refresh_online_overlay()
+
+
+## The whole match as it is now, after coming back to it.
+func _on_online_snapshot(snapshot: Dictionary) -> void:
+	for seat_id in snapshot.names:
+		state.players[seat_id] = tr(snapshot.names[seat_id]) if snapshot.quick else snapshot.names[seat_id]
+	state.begin_round(
+		PieceCatalogScript.typed_numbers(snapshot.order), snapshot.scores,
+		TriominoGameState.trays_with_hidden(online.seat_id, snapshot.hand, snapshot.hand_counts),
+		snapshot.well_count
+	)
+	state.current_turn_index = snapshot.turn_index
+	state.player_current_turn_draws = snapshot.draws
+	_absent_seats.clear()
+	_show_match()
+	for tile in snapshot.placed:
+		_put_back_tile(tile[0], tile[1])
+	_update_game_ui()
+	if not snapshot.result.is_empty():
+		_apply_match_ended(snapshot.result)
+	else:
+		_queue_game_event(tr("Welcome back!"), "", TriominoStyle.SUN)
+	_refresh_online_overlay()
+
+
+func _on_online_connection_lost() -> void:
+	hud.turn_left = -1.0
+	_deselect_piece()
+	if menus.current() != "results":
+		menus.show_waiting("Reconnecting…")
+
+
+func _refresh_online_overlay() -> void:
+	if not state.game_started:
+		return
+	if online.is_away():
+		menus.show_waiting("The computer is playing for you.", "I'm back", false)
+	elif menus.current() == "waiting":
+		menus.close()
+
+
+func _is_quick_match() -> bool:
+	return online.is_joined() and online.is_quick()
+
+
+func _process(_delta: float) -> void:
+	if not online.is_joined() or not state.game_started or online.is_lost():
+		return
+	var seconds := online.seconds_left()
+	hud.turn_left = -1.0 if seconds < 0.0 else seconds / TriominoOnlineRoom.TURN_SECONDS
+	if _is_local_turn() and not _was_hurried and seconds >= 0.0 and seconds < HURRY_SECONDS:
+		_was_hurried = true
+		sounds.play("your_turn")
+		_queue_game_event(tr("Hurry up!"), tr("%d seconds left") % int(HURRY_SECONDS), TriominoStyle.RED)
+
+
+## This player's number: a seat online, or a network ID on the same Wi-Fi.
+func _my_id() -> int:
+	return online.seat_id if online.is_joined() else multiplayer.get_unique_id()
+
+
+func _is_host() -> bool:
+	return online.is_host() if online.is_joined() else multiplayer.is_server()
+
+
+# --- What the player sees -----------------------------------------------------
 
 
 func _reset_board_and_tray() -> void:
 	board.reset_board()
 	total_score = 0
-	score_value_label.text = "0"
 	selected_tray_piece = null
-	rotate_button.disabled = true
+	_was_local_turn = false
 	for piece_id in tray_pieces:
 		var piece: TriominoPiece = tray_pieces[piece_id]
 		piece.configure(
@@ -894,42 +1018,34 @@ func _reset_board_and_tray() -> void:
 		)
 		piece.set_selected(false)
 		piece.set_available(true)
-	status_label.text = "Waiting for the first move"
-	instructions_label.text = "The first player chooses a piece and places it in the center."
-	draw_count_label.text = "0 / 3"
-	_update_hand_count()
+	_show_message("", "")
 
 
 func _set_game_controls_enabled(enabled: bool) -> void:
-	reset_button.disabled = true
-	var local_peer_id := multiplayer.get_unique_id()
-	var has_assigned_tray := state.player_tray_piece_ids.has(local_peer_id)
+	var remaining := state.remaining_piece_ids(_my_id())
 	for piece_id in tray_pieces:
 		var piece: TriominoPiece = tray_pieces[piece_id]
-		var belongs_to_local_tray := has_assigned_tray and state.has_tray_piece(local_peer_id, piece_id)
-		var was_used := state.has_used_piece(local_peer_id, piece_id)
-		piece.visible = belongs_to_local_tray and not was_used
-		piece.set_available(enabled and belongs_to_local_tray and not was_used)
+		piece.visible = remaining.has(piece_id)
+		piece.set_available(enabled and piece.visible)
 	_sync_tray_order()
-	rotate_button.disabled = true
 	_refresh_tray_playability()
 	_update_draw_button()
 
 
 func _sync_tray_order() -> void:
-	var local_peer_id := multiplayer.get_unique_id()
+	var local_peer_id := _my_id()
 	var acquired_piece_ids: Array = state.player_tray_piece_ids.get(local_peer_id, [])
 	var target_index := 0
 	for piece_id in acquired_piece_ids:
 		if not tray_pieces.has(piece_id):
 			continue
 		var piece: TriominoPiece = tray_pieces[piece_id]
-		piece_tray.move_child(piece, target_index)
+		hud.hand_tray.move_child(piece, target_index)
 		target_index += 1
 
 
 func _refresh_tray_playability() -> void:
-	var local_peer_id := multiplayer.get_unique_id()
+	var local_peer_id := _my_id()
 	for piece_id in tray_pieces:
 		var piece: TriominoPiece = tray_pieces[piece_id]
 		var should_show := (
@@ -944,71 +1060,43 @@ func _refresh_tray_playability() -> void:
 		piece.set_playability_indicator(should_show, is_playable)
 
 
-func _player_has_playable_piece(peer_id: int, additional_piece_id: int = -1) -> bool:
-	var tray_piece_ids: Array = state.player_tray_piece_ids.get(peer_id, [])
-	for piece_id in tray_piece_ids:
-		if state.has_used_piece(peer_id, piece_id):
-			continue
-		var numbers := PieceCatalogScript.typed_numbers(piece_definitions[piece_id])
-		if board.can_place_numbers_anywhere(numbers):
-			return true
-	if additional_piece_id >= 0 and not tray_piece_ids.has(additional_piece_id):
-		var additional_numbers := PieceCatalogScript.typed_numbers(piece_definitions[additional_piece_id])
-		if board.can_place_numbers_anywhere(additional_numbers):
-			return true
-	return false
-
-
 func _update_draw_button() -> void:
-	draw_from_well_button.disabled = (
+	hud.draw_button.disabled = (
 		not state.game_started
 		or not _is_local_turn()
 		or state.well_piece_count <= 0
-		or state.player_current_turn_draws >= 3
+		or state.player_current_turn_draws >= TriominoMatchEngine.MAX_DRAWS
 	)
-	draw_from_well_button.tooltip_text = "%d mystery tiles remaining" % state.well_piece_count
-	well_count_label.text = "MYSTERY PILE  %d" % state.well_piece_count
-	draw_count_label.text = "%d / 3" % state.player_current_turn_draws
+	hud.draw_button.text = tr("Draw") + "\n" + tr("%d left") % state.well_piece_count
 
 
 func _update_game_ui() -> void:
-	if not state.game_started or state.player_order.is_empty():
-		turn_label.text = "★  READY TO PLAY?  ★"
-		turn_panel.add_theme_stylebox_override("panel", GameHudScript.turn_style(false))
-		score_value_label.text = "0"
-		_rebuild_player_cards()
-		_update_hand_count()
-		_refresh_tray_playability()
-		_update_draw_button()
-		_refresh_tray_toggle_copy()
-		return
-	var current_name := state.current_player_name().to_upper()
-	turn_label.text = (
-		"★  YOUR TURN — %s  ★" % current_name
-		if _is_local_turn()
-		else "▶  CURRENT TURN — %s" % current_name
-	)
-	turn_label.tooltip_text = "%s is the active player." % state.current_player_name()
-	turn_panel.add_theme_stylebox_override("panel", GameHudScript.turn_style(_is_local_turn()))
-	total_score = int(state.player_scores.get(multiplayer.get_unique_id(), 0))
-	score_value_label.text = str(total_score)
+	total_score = int(state.player_scores.get(_my_id(), 0))
 	_rebuild_player_cards()
-	_update_hand_count()
 	_refresh_tray_playability()
-	if not _is_local_turn():
-		board.clear_selection()
-		rotate_button.disabled = true
 	_update_draw_button()
-	_refresh_tray_toggle_copy()
+	var is_local_turn := state.game_started and _is_local_turn()
+	if not is_local_turn:
+		_deselect_piece()
+	elif not _was_local_turn:
+		sounds.play("your_turn")
+		sounds.vibrate(40)
+	_was_local_turn = is_local_turn
 
 
-func _queue_game_event(icon: String, title: String, detail: String, accent: Color) -> void:
-	game_event_queue.append({
-		"icon": icon,
-		"title": title,
-		"detail": detail,
-		"accent": accent,
-	})
+func _rebuild_player_cards() -> void:
+	var cards: Array[Dictionary] = []
+	for peer_id in state.player_order:
+		cards.append({
+			"id": peer_id, "name": _shown_name(peer_id), "tiles": state.remaining_piece_count(peer_id),
+			"score": int(state.player_scores.get(peer_id, 0)),
+			"active": state.game_started and peer_id == state.current_player_id(),
+		})
+	hud.show_players(cards)
+
+
+func _queue_game_event(title: String, detail: String, accent: Color) -> void:
+	game_event_queue.append({"title": title, "detail": detail, "accent": accent})
 	if not game_event_active:
 		_play_next_game_event.call_deferred()
 
@@ -1018,31 +1106,39 @@ func _play_next_game_event() -> void:
 		return
 	game_event_active = true
 	var game_event: Dictionary = game_event_queue.pop_front()
-	event_icon_label.text = str(game_event.icon)
-	status_label.text = str(game_event.title)
-	instructions_label.text = str(game_event.detail)
-	event_banner.add_theme_stylebox_override("panel", GameHudScript.event_style(game_event.accent))
-	event_banner.pivot_offset = event_banner.size * 0.5
-	event_banner.scale = Vector2(0.78, 0.78)
-	event_banner.modulate.a = 0.0
-	event_icon_label.rotation_degrees = -18.0
-	var banner_tween := create_tween().set_parallel(true)
-	banner_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	banner_tween.tween_property(event_banner, "scale", Vector2.ONE, 0.3)
-	banner_tween.tween_property(event_banner, "modulate:a", 1.0, 0.18)
-	banner_tween.tween_property(event_icon_label, "rotation_degrees", 0.0, 0.34)
-	banner_tween.chain().tween_interval(0.62)
-	await banner_tween.finished
+	_show_message(game_event.title, game_event.detail, game_event.accent)
+	hud.status.modulate.a = 0.0
+	var fade := create_tween()
+	fade.tween_property(hud.status, "modulate:a", 1.0, 0.18)
+	fade.tween_interval(0.95)
+	await fade.finished
 	game_event_active = false
 	if not game_event_queue.is_empty():
 		_play_next_game_event.call_deferred()
+	elif state.game_started and selected_tray_piece == null:
+		_show_turn_prompt()
+
+
+func _show_message(title: String, detail: String, accent: Color = TriominoStyle.SUN) -> void:
+	hud.show_message(title, detail, accent)
+
+
+func _show_turn_prompt() -> void:
+	if not _is_local_turn():
+		_show_message(tr("%s is thinking…") % state.current_player_name(), "", TriominoStyle.LILAC)
+		return
+	for piece_id in state.remaining_piece_ids(_my_id()):
+		if tray_pieces[piece_id].can_play_anywhere:
+			_show_message(tr("Your turn!"), tr("Pick a bright tile."))
+			return
+	_show_message(tr("Your turn!"), tr("Nothing fits. Draw a tile."))
 
 
 func _animate_draw(peer_id: int, piece_id: int) -> void:
-	if not is_inside_tree() or not game_fx_layer or not well_count_label:
+	if not is_inside_tree():
 		return
-	var target_control: Control = _player_card_for_peer(peer_id)
-	if peer_id == multiplayer.get_unique_id() and tray_pieces.has(piece_id):
+	var target_control: Control = hud.card_of(peer_id)
+	if peer_id == _my_id() and tray_pieces.has(piece_id):
 		var local_piece: TriominoPiece = tray_pieces[piece_id]
 		if local_piece.visible:
 			target_control = local_piece
@@ -1056,21 +1152,19 @@ func _animate_draw(peer_id: int, piece_id: int) -> void:
 			reveal_tween.tween_property(local_piece, "modulate:a", 1.0, 0.2).set_delay(0.28)
 	if target_control == null:
 		return
-	var source := _control_center_in_fx(well_count_label)
-	var target := _control_center_in_fx(target_control)
-	var flight_token := Label.new()
-	flight_token.text = "◆"
+	var source := hud.center_in_fx(hud.draw_button)
+	var target := hud.center_in_fx(target_control)
+	# A blank tile: only its new owner may see the numbers.
+	var flight_token := Control.new()
 	flight_token.size = Vector2(54, 54)
 	flight_token.position = source - flight_token.size * 0.5
 	flight_token.pivot_offset = flight_token.size * 0.5
-	flight_token.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	flight_token.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	flight_token.add_theme_font_size_override("font_size", 40)
-	flight_token.add_theme_color_override("font_color", Color("#67d5c0"))
-	flight_token.add_theme_color_override("font_outline_color", Color("#34294f"))
-	flight_token.add_theme_constant_override("outline_size", 7)
 	flight_token.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	game_fx_layer.add_child(flight_token)
+	var blank_face := TriominoTileFace.new()
+	blank_face.position = flight_token.size * 0.5
+	blank_face.side = 58.0
+	flight_token.add_child(blank_face)
+	hud.fx_layer.add_child(flight_token)
 	var arc_peak := source.lerp(target, 0.48) + Vector2(0, -72)
 	var flight_tween := flight_token.create_tween()
 	flight_tween.set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
@@ -1082,284 +1176,36 @@ func _animate_draw(peer_id: int, piece_id: int) -> void:
 	flight_tween.parallel().tween_property(flight_token, "rotation_degrees", 300.0, 0.32)
 	flight_tween.parallel().tween_property(flight_token, "scale", Vector2(0.45, 0.45), 0.32)
 	flight_tween.tween_callback(flight_token.queue_free)
-	_punch_control(well_count_label)
+	TriominoStyle.punch(hud.draw_button)
 
 
-func _control_center_in_fx(control: Control) -> Vector2:
-	var global_center := control.get_global_rect().get_center()
-	return game_fx_layer.get_global_transform_with_canvas().affine_inverse() * global_center
+func _punch_card(peer_id: int) -> void:
+	var card := hud.card_of(peer_id)
+	if card != null:
+		TriominoStyle.punch(card)
 
 
-func _player_card_for_peer(peer_id: int) -> Control:
-	for child in player_cards_container.get_children():
-		if child is Control and child.get_meta("peer_id", -1) == peer_id:
-			return child
-	return null
-
-
-func _animate_score_change(previous_score: int, new_score: int) -> void:
-	if previous_score == new_score:
-		return
-	if score_animation != null and score_animation.is_valid():
-		score_animation.kill()
-	score_value_label.pivot_offset = score_value_label.size * 0.5
-	score_value_label.scale = Vector2(1.38, 1.38)
-	score_value_label.add_theme_color_override(
-		"font_color",
-		Color("#67d5c0") if new_score > previous_score else Color("#ff8c8c")
-	)
-	score_animation = create_tween()
-	score_animation.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	score_animation.tween_property(score_value_label, "scale", Vector2.ONE, 0.42)
-	score_animation.tween_callback(
-		func() -> void: score_value_label.add_theme_color_override("font_color", Color("#ffd34e"))
-	)
-
-
-func _animate_turn_change() -> void:
-	if turn_animation != null and turn_animation.is_valid():
-		turn_animation.kill()
-	turn_panel.pivot_offset = turn_panel.size * 0.5
-	turn_panel.scale = Vector2(0.78, 0.78)
-	turn_panel.modulate.a = 0.45
-	turn_animation = create_tween().set_parallel(true)
-	turn_animation.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	turn_animation.tween_property(turn_panel, "scale", Vector2.ONE, 0.38)
-	turn_animation.tween_property(turn_panel, "modulate:a", 1.0, 0.2)
-
-
-func _punch_control(control: Control) -> void:
-	control.pivot_offset = control.size * 0.5
-	control.scale = Vector2(1.18, 1.18)
-	var punch_tween := control.create_tween()
-	punch_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-	punch_tween.tween_property(control, "scale", Vector2.ONE, 0.32)
-
-
-func _update_hand_count() -> void:
-	var local_peer_id := multiplayer.get_unique_id()
-	var remaining := _remaining_piece_count(local_peer_id)
-	hand_count_label.text = "%d TILE%s" % [remaining, "" if remaining == 1 else "S"]
-	_update_tray_layout(state.game_started)
-
-
-func _update_tray_layout(animate: bool = true) -> void:
-	var local_peer_id := multiplayer.get_unique_id()
-	var visible_piece_ids: Array[int] = []
-	for piece_id in state.player_tray_piece_ids.get(local_peer_id, []):
-		if not state.has_used_piece(local_peer_id, piece_id):
-			visible_piece_ids.append(piece_id)
-	var available_width := tray_well.size.x - 16.0
-	if available_width <= 32.0:
-		available_width = size.x - 40.0
-	var tile_width := TRAY_TILE_MAX_WIDTH
-	if not visible_piece_ids.is_empty():
-		tile_width = floor(
-			(available_width - float(maxi(0, visible_piece_ids.size() - 1) * 6))
-			/ float(visible_piece_ids.size())
-		)
-	tile_width = clampf(tile_width, TRAY_TILE_MIN_WIDTH, TRAY_TILE_MAX_WIDTH)
-	var tile_size := Vector2(tile_width, tile_width * TRAY_TILE_ASPECT)
-	for piece_id in visible_piece_ids:
-		var piece: TriominoPiece = tray_pieces[piece_id]
-		piece.set_display_size(tile_size, tile_width * TRAY_TILE_SIDE_RATIO)
-	tray_well.custom_minimum_size.y = tile_size.y + 8.0
-	hand_tray_height = maxf(102.0, 54.0 + tile_size.y)
-	_set_hand_tray_position(animate)
-
-
-func _remaining_piece_count(peer_id: int) -> int:
-	return state.remaining_piece_count(peer_id)
-
-
-func _order_starting_with(original_order: Array[int], starting_peer_id: int) -> Array[int]:
-	if original_order.is_empty() or not original_order.has(starting_peer_id):
-		return original_order.duplicate()
-	var starting_index := original_order.find(starting_peer_id)
-	var reordered: Array[int] = []
-	for offset in original_order.size():
-		reordered.append(original_order[(starting_index + offset) % original_order.size()])
-	return reordered
-
-
-func _player_names(peer_ids: Array) -> String:
-	var names: Array[String] = []
-	for peer_id in peer_ids:
-		names.append(str(state.players.get(int(peer_id), "Player")))
-	return " & ".join(names)
-
-
-func _format_match_leaderboard(result: Dictionary) -> String:
-	var scores: Dictionary = result.get("scores", {})
-	var remaining_values: Dictionary = result.get("remaining_values", {})
-	var adjustments: Dictionary = result.get("score_adjustments", {})
-	var round_winner_peer_id := int(result.get("round_winner_id", -1))
-	var round_winner_name := str(state.players.get(round_winner_peer_id, "Player"))
-	var adjustment := int(adjustments.get(round_winner_peer_id, 0))
-	var own_remaining := int(remaining_values.get(round_winner_peer_id, 0))
-	var opponent_remaining := adjustment - 25 if result.get("end_reason", "") == "empty_tray" else adjustment + own_remaining
-	var lines: Array[String] = []
-	if result.get("end_reason", "") == "empty_tray":
-		lines.append("%s finished first: +25 bonus + %d opponent points = +%d" % [
-			round_winner_name,
-			opponent_remaining,
-			adjustment,
-		])
-	else:
-		lines.append("Blocked match: %s had the lowest tray value." % round_winner_name)
-		lines.append("%d opponent points − %d own points = %s%d" % [
-			opponent_remaining,
-			own_remaining,
-			"+" if adjustment >= 0 else "",
-			adjustment,
-		])
-	lines.append("")
-	lines.append("FINAL LEADERBOARD")
-
-	var ranked_players: Array[int] = state.player_order.duplicate()
-	ranked_players.sort_custom(
-		func(left_peer_id: int, right_peer_id: int) -> bool:
-			var left_score := int(scores.get(left_peer_id, 0))
-			var right_score := int(scores.get(right_peer_id, 0))
-			if left_score != right_score:
-				return left_score > right_score
-			return state.player_order.find(left_peer_id) < state.player_order.find(right_peer_id)
-	)
-	var match_winner_ids: Array = result.get("match_winner_ids", [])
-	for index in ranked_players.size():
-		var peer_id := ranked_players[index]
-		var marker := "  ★ MATCH WINNER" if match_winner_ids.has(peer_id) else ""
-		lines.append("%d. %s — %d points — tray value %d%s" % [
-			index + 1,
-			state.players.get(peer_id, "Player"),
-			int(scores.get(peer_id, 0)),
-			int(remaining_values.get(peer_id, 0)),
-			marker,
-		])
-	return "\n".join(lines)
-
-
-func _rebuild_player_cards() -> void:
-	for child in player_cards_container.get_children():
-		player_cards_container.remove_child(child)
-		child.queue_free()
-	if state.player_order.is_empty():
-		var empty_state := _hud_label("Invite some buddies to the table!  ★", 14, Color("#fff8df"))
-		player_cards_container.add_child(empty_state)
-		return
-
-	var local_peer_id := multiplayer.get_unique_id()
-	var available_width := get_viewport_rect().size.x - 36.0 - float(maxi(0, state.player_order.size() - 1) * 10)
-	var card_width := clampf(available_width / float(state.player_order.size()), 190.0, 292.0)
-	for peer_id in state.player_order:
-		var card_index := state.player_order.find(peer_id)
-		var is_active := peer_id == state.current_player_id() and state.game_started
-		var is_local := peer_id == local_peer_id
-		var card := PanelContainer.new()
-		card.set_meta("peer_id", peer_id)
-		card.custom_minimum_size = Vector2(card_width, 56 if is_active else 48)
-		card.add_theme_stylebox_override("panel", GameHudScript.player_card_style(card_index, is_active, is_local))
-		card.rotation_degrees = 0.0 if is_active else [-1.4, 1.1, -0.8, 1.5][card_index % 4]
-		card.pivot_offset = Vector2(card_width * 0.5, 24)
-		if is_active:
-			card.scale = Vector2(1.035, 1.035)
-		player_cards_container.add_child(card)
-		var margin := MarginContainer.new()
-		margin.add_theme_constant_override("margin_left", 11)
-		margin.add_theme_constant_override("margin_top", 4)
-		margin.add_theme_constant_override("margin_right", 12)
-		margin.add_theme_constant_override("margin_bottom", 4)
-		card.add_child(margin)
-		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 9)
-		margin.add_child(row)
-
-		var avatar := PanelContainer.new()
-		avatar.custom_minimum_size = Vector2(32, 32)
-		var avatar_style := StyleBoxFlat.new()
-		avatar_style.bg_color = Color("#fff8df")
-		avatar_style.border_color = Color("#3d315b")
-		avatar_style.set_border_width_all(2)
-		avatar_style.set_corner_radius_all(16)
-		avatar.add_theme_stylebox_override("panel", avatar_style)
-		row.add_child(avatar)
-		var player_name := str(state.players.get(peer_id, "Player"))
-		var avatar_label := _hud_label(player_name.left(1).to_upper(), 16, Color("#3d315b"))
-		avatar_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		avatar_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		avatar.add_child(avatar_label)
-
-		var identity := VBoxContainer.new()
-		identity.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		identity.add_theme_constant_override("separation", 0)
-		row.add_child(identity)
-		var name_suffix := "  (YOU)" if is_local else ""
-		var name_label := _hud_label(player_name + name_suffix, 14, Color("#34294f"))
-		name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		identity.add_child(name_label)
-		var meta_copy := "▲  %d tile%s remaining" % [_remaining_piece_count(peer_id), "" if _remaining_piece_count(peer_id) == 1 else "s"]
-		if is_active:
-			meta_copy = "▶ CURRENT TURN  •  " + meta_copy
-		identity.add_child(_hud_label(meta_copy, 10, Color("#4a345a")))
-
-		var score_stack := VBoxContainer.new()
-		score_stack.add_theme_constant_override("separation", -2)
-		row.add_child(score_stack)
-		var score_number := _hud_label(str(int(state.player_scores.get(peer_id, 0))), 22, Color("#34294f"))
-		score_number.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		score_stack.add_child(score_number)
-		var points_label := _hud_label("POINTS!", 8, Color("#5c4962"))
-		points_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		score_stack.add_child(points_label)
-
-
-func _hud_label(copy: String, font_size: int, color: Color) -> Label:
-	var label := Label.new()
-	label.text = copy
-	label.add_theme_font_size_override("font_size", font_size)
-	label.add_theme_color_override("font_color", color)
-	return label
+func _shown_name(peer_id: int) -> String:
+	return tr("You") if peer_id == _my_id() else str(state.players.get(peer_id, "?"))
 
 
 func _refresh_lobby_ui() -> void:
-	name_edit.editable = not state.session_active
-	address_label.visible = not state.session_active
-	address_row.visible = not state.session_active
-	host_button.visible = not state.session_active
-	or_label.visible = not state.session_active
-	join_button.visible = not state.session_active
-	leave_button.visible = state.session_active
-	start_button.visible = state.session_active
-	start_button.disabled = (
-		not state.session_active
-		or not multiplayer.is_server()
-		or state.players.size() < 2
-		or state.game_started
-	)
-	if multiplayer.is_server():
-		start_button.text = "Start next match" if state.matches_completed > 0 else "Start match"
-	else:
-		start_button.text = "Waiting for host…"
-	lobby_code_edit.editable = not state.session_active
-	copy_button.disabled = lobby_code_edit.text.strip_edges().is_empty()
-	if state.players.is_empty():
-		lobby_player_list.text = "No players connected"
-	else:
-		var lines: Array[String] = ["PLAYERS (%d/%d)" % [state.players.size(), MAX_PLAYERS]]
-		for peer_id in state.player_order:
-			var suffix := " (host)" if peer_id == 1 else ""
-			var wins := int(state.player_wins.get(peer_id, 0))
-			lines.append("• %s%s — %d match win%s" % [
-				state.players.get(peer_id, "Player"),
-				suffix,
-				wins,
-				"" if wins == 1 else "s"
-			])
-		lobby_player_list.text = "\n".join(lines)
+	var players: Array[Dictionary] = []
+	var host_id: int = online.room.get("host", -1) if online.is_joined() else 1
+	var code := menus.lobby_code_edit.text if multiplayer.is_server() else ""
+	if online.is_joined():
+		code = "" if online.is_quick() else online.code
+	for peer_id in state.player_order:
+		players.append({
+			"name": str(state.players.get(peer_id, "?")),
+			"wins": int(state.player_wins.get(peer_id, 0)),
+			"host": peer_id == host_id, "connected": online.is_seat_connected(peer_id),
+		})
+	menus.show_table(players, _is_host(), code)
 
 
 func _is_local_turn() -> bool:
-	return state.is_peer_turn(multiplayer.get_unique_id())
+	return state.is_peer_turn(_my_id())
 
 
 func _clean_display_name(raw_name: String) -> String:
@@ -1376,17 +1222,6 @@ func _make_unique_name(requested_name: String) -> String:
 	while existing_names.has((requested_name + " (%d)" % suffix).to_lower()):
 		suffix += 1
 	return (requested_name + " (%d)" % suffix).substr(0, 24)
-
-
-func _copy_lobby_code() -> void:
-	if not lobby_code_edit.text.is_empty():
-		DisplayServer.clipboard_set(lobby_code_edit.text)
-		lobby_status_label.text = "Lobby code copied."
-
-
-func _use_localhost() -> void:
-	address_edit.text = "127.0.0.1"
-	lobby_status_label.text = "Localhost selected. This code works only on this computer."
 
 
 func _find_lan_ipv4() -> String:

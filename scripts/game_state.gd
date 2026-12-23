@@ -56,10 +56,33 @@ func begin_round(
 func apply_placement(peer_id: int, piece_id: int, scores: Dictionary, next_turn: int) -> bool:
 	if has_used_piece(peer_id, piece_id):
 		return false
+	if not has_tray_piece(peer_id, piece_id):
+		_reveal_piece(peer_id, piece_id)
 	mark_piece_used(peer_id, piece_id)
 	player_scores = scores.duplicate()
 	begin_turn(next_turn)
 	return true
+
+
+## Online, other players' tiles are unknown until they are played. They are
+## counted with negative IDs.
+static func trays_with_hidden(local_id: int, hand: Array, hand_counts: Dictionary) -> Dictionary:
+	var trays: Dictionary = {}
+	for peer_id in hand_counts:
+		trays[peer_id] = hand.duplicate() if peer_id == local_id else range(-hand_counts[peer_id], 0)
+	return trays
+
+
+func next_hidden_id(peer_id: int) -> int:
+	return mini(0, player_tray_piece_ids.get(peer_id, []).reduce(mini, 0)) - 1
+
+
+func _reveal_piece(peer_id: int, piece_id: int) -> void:
+	var tray: Array = player_tray_piece_ids.get(peer_id, [])
+	for index in tray.size():
+		if tray[index] < 0:
+			tray[index] = piece_id
+			return
 
 
 func begin_turn(turn_index: int) -> void:
@@ -79,12 +102,13 @@ func add_piece_to_tray(peer_id: int, piece_id: int) -> void:
 	player_tray_piece_ids[peer_id] = tray_ids
 
 
-func apply_match_result(updated_scores: Dictionary, updated_wins: Dictionary) -> void:
+func apply_round_result(updated_scores: Dictionary, updated_wins: Dictionary, match_over: bool) -> void:
 	player_scores = updated_scores.duplicate()
 	player_wins = updated_wins.duplicate()
 	game_started = false
 	player_current_turn_draws = 0
-	matches_completed += 1
+	if match_over:
+		matches_completed += 1
 
 
 func remove_player(peer_id: int) -> void:
@@ -108,7 +132,9 @@ func apply_player_snapshot(
 	new_scores: Dictionary,
 	new_wins: Dictionary,
 	new_turn_index: int,
-	round_in_progress: bool
+	round_in_progress: bool,
+	draws_this_turn: int,
+	new_well_piece_count: int
 ) -> void:
 	players = new_players.duplicate()
 	player_order = new_order.duplicate()
@@ -119,6 +145,8 @@ func apply_player_snapshot(
 			player_tray_piece_ids.erase(tray_peer_id)
 	current_turn_index = new_turn_index
 	game_started = round_in_progress
+	player_current_turn_draws = draws_this_turn
+	well_piece_count = new_well_piece_count
 
 
 func clear() -> void:

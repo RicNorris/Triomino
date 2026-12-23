@@ -1,0 +1,13 @@
+# Only what the server needs. Everything else stays on this computer.
+*
+!scenes/server.tscn
+!scripts/server_main.gd
+!scripts/online_server.gd
+!scripts/online_socket.gd
+!scripts/online_room.gd
+!scripts/match_engine.gd
+!scripts/bot_player.gd
+!scripts/triangle_grid.gd
+!scripts/piece_catalog.gd
+!scripts/round_dealer.gd
+!scripts/scoring.gd

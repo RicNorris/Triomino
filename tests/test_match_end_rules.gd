@@ -13,68 +13,37 @@ func _run() -> void:
 	var main: Variant = MainScene.instantiate()
 	root.add_child(main)
 	await process_frame
+	# The scoring rules are covered by test_match_engine.gd. This checks what the
+	# players see when rounds and matches end.
 	main.state.session_active = true
-	main.state.players = {1: "Host", 2: "Guest", 3: "Leader"}
-	main.state.player_wins = {1: 0, 2: 0, 3: 0}
+	main.state.players = {1: "Host", 2: "Guest"}
+	main.state.player_wins = {1: 0, 2: 0}
+	var order: Array[int] = [2, 1]
+	main.state.player_order = order
+	main.settings.match_length = 1
+	main._begin_match()
+	_expect(main.engine.target_score == 400, "The match length option should choose a 400-point match.")
 
-	# A non-host empties their tray. The finisher gets the official adjustment,
-	# but the player with the highest resulting score wins the match.
-	var first_order: Array[int] = [2, 1, 3]
-	var first_trays := {2: [0], 1: [55], 3: [1]}
-	main.state.begin_round(first_order, {2: 0, 1: 100, 3: 0}, first_trays, 10)
-	var first_well: Array[int] = [2, 3, 4]
-	main.dealer.piece_well = first_well
-	var guest_numbers: Array[int] = main.PieceCatalogScript.typed_numbers(main.piece_definitions[0])
-	main._process_play_request(2, 0, guest_numbers, Vector2.ZERO, 0.0)
-	var first_values: Dictionary = {
-		2: 0,
-		1: main.scoring.tile_value(main.PieceCatalogScript.typed_numbers(main.piece_definitions[55])),
-		3: main.scoring.tile_value(main.PieceCatalogScript.typed_numbers(main.piece_definitions[1])),
-	}
-	var finishing_adjustment: int = main.scoring.finishing_adjustment(2, first_values)
-	_expect(not main.state.game_started, "A guest emptying their tray should end the match on the host.")
-	_expect(main.state.player_scores[2] == finishing_adjustment, "The finisher should receive 25 plus all opponent tray values.")
-	_expect(main.state.player_scores[1] == 100, "Other scores should remain unchanged when a player finishes.")
-	_expect(main.state.player_wins[1] == 1, "The highest final score, not necessarily the finisher, should win the match.")
-	_expect(main.state.player_wins[2] == 0, "Finishing first must not automatically count as the match win.")
-	_expect("FINAL LEADERBOARD" in main.win_summary_label.text, "The match result should include a leaderboard.")
+	_leave_one_tile(main, 2, 1, {1: 100, 2: 0})
+	_expect(main.menus.current() == "results", "The end of a round should open the result window.")
+	_expect(main.menus.winner_name_label.text == "Round 1 is over", "A round result should not look like a final result.")
+	_expect(main.state.player_wins == {1: 0, 2: 0}, "A round should not count as a match win.")
+	_expect(not main.menus.continue_button.disabled, "The host should be able to start the next round.")
+	_expect(main.total_score == main.state.player_scores[1], "The score shown should include the end-of-round points.")
+	var carried_scores: Dictionary = main.state.player_scores.duplicate()
+	main._continue_after_results()
+	_expect(main.state.game_started and not main.menus.visible, "The next round should start.")
+	_expect(main.state.player_scores == carried_scores, "Scores should carry over on screen.")
+	_expect(main.board.placed_pieces.is_empty(), "The next round should start on an empty board.")
 
-	# An empty well does not freeze a match: an individually blocked player is
-	# skipped for free when the next player still has a legal move.
-	main.board.placed_pieces.clear()
-	main.board.placed_pieces.append({
-		"center": Vector2(300.0, 300.0),
-		"rotation": 0.0,
-		"numbers": [0, 0, 0],
-	})
-	var empty_well_order: Array[int] = [1, 2]
-	main.state.begin_round(empty_well_order, {1: 7, 2: 9}, {1: [55], 2: [0]}, 0)
-	main.dealer.piece_well.clear()
-	main._resolve_empty_well_turns()
-	_expect(main.state.game_started, "The match should continue when another player can still move.")
-	_expect(main.state.current_player_id() == 2, "An unplayable empty-well turn should pass automatically.")
-	_expect(main.state.player_scores == {1: 7, 2: 9}, "An empty-well pass should have no penalty.")
+	_leave_one_tile(main, 2, 1, {1: 450, 2: 0})
+	_expect(main.menus.winner_name_label.text == "You win!", "The last round should name the match winner.")
+	_expect(main.state.player_wins == {1: 1, 2: 0}, "The highest score, not the finisher, should win the match.")
 
-	# With an empty well and no legal tile for anyone, the lowest tray value wins
-	# the blocked match and receives opponents' values minus their own.
-	main.board.placed_pieces.clear()
-	main.board.placed_pieces.append({
-		"center": Vector2(300.0, 300.0),
-		"rotation": 0.0,
-		"numbers": [6, 6, 6],
-	})
-	var blocked_order: Array[int] = [1, 2, 3]
-	var blocked_trays := {1: [0], 2: [1], 3: [55]}
-	main.state.begin_round(blocked_order, {1: 0, 2: 0, 3: 0}, blocked_trays, 0)
-	main.dealer.piece_well.clear()
-	var blocked_values: Dictionary = main._remaining_tray_values()
-	var blocked_adjustment: int = main.scoring.blocked_round_adjustment(1, blocked_values)
-	main._resolve_empty_well_turns()
-	_expect(not main.state.game_started, "An empty well with every player blocked should end the match.")
-	_expect(main.state.player_scores[1] == blocked_adjustment, "The blocked winner should receive opponents' values minus their own.")
-	_expect(main.state.player_scores[2] == 0 and main.state.player_scores[3] == 0, "Blocked-match losers should not lose points.")
-	_expect(main.state.player_wins[1] == 2, "The highest settled blocked-match score should receive another match win.")
-	_expect("Blocked match" in main.win_summary_label.text, "The leaderboard should explain blocked-match scoring.")
+	main._begin_match()
+	main._on_peer_disconnected(2)
+	_expect(not main.state.game_started, "A two-player match should end when the opponent leaves.")
+	_expect(main.menus.winner_name_label.text == "You win!", "The player who stayed should win.")
 
 	main.queue_free()
 	if failures.is_empty():
@@ -84,6 +53,19 @@ func _run() -> void:
 		for failure in failures:
 			push_error(failure)
 		quit(1)
+
+
+## Puts one player a single tile away from going out, then plays that tile.
+func _leave_one_tile(main: Variant, finisher: int, other: int, scores: Dictionary) -> void:
+	var order: Array[int] = [finisher, other]
+	var finisher_hand: Array[int] = [0]
+	var other_hand: Array[int] = [1]
+	main.engine.order = order
+	main.engine.scores = scores
+	main.engine.hands = {finisher: finisher_hand, other: other_hand}
+	main.state.player_order = order.duplicate()
+	main.state.player_tray_piece_ids = {finisher: [0], other: [1]}
+	main._process_play_request(finisher, 0, main.engine.numbers_of(0), TriominoGrid.ORIGIN)
 
 
 func _expect(condition: bool, message: String) -> void:

@@ -1,0 +1,638 @@
+# European Portuguese. The English text in the scripts is the key.
+msgid ""
+msgstr ""
+"Language: pt\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "Play with friends"
+msgstr "Jogar com amigos"
+
+msgid "Learn to play"
+msgstr "Aprender a jogar"
+
+msgid "Rules"
+msgstr "Regras"
+
+msgid "Settings"
+msgstr "Definições"
+
+msgid "Play the computer"
+msgstr "Contra o computador"
+
+msgid "Opponents"
+msgstr "Adversários"
+
+msgid "Difficulty"
+msgstr "Dificuldade"
+
+msgid "Easy"
+msgstr "Fácil"
+
+msgid "Medium"
+msgstr "Médio"
+
+msgid "Hard"
+msgstr "Difícil"
+
+msgid "Match"
+msgstr "Partida"
+
+msgid "One round"
+msgstr "Uma ronda"
+
+msgid "First to 400"
+msgstr "Até aos 400"
+
+msgid "Start"
+msgstr "Começar"
+
+msgid "Your name"
+msgstr "O teu nome"
+
+msgid "Start a table"
+msgstr "Abrir uma mesa"
+
+msgid "Create a table"
+msgstr "Criar mesa"
+
+msgid "Or join one"
+msgstr "Ou entrar numa"
+
+msgid "Join with this code"
+msgstr "Entrar com este código"
+
+msgid "Connection details"
+msgstr "Detalhes da ligação"
+
+msgid "Your table"
+msgstr "A tua mesa"
+
+msgid "Share this code"
+msgstr "Partilha este código"
+
+msgid "Copy code"
+msgstr "Copiar código"
+
+msgid "Code copied."
+msgstr "Código copiado."
+
+msgid "Players"
+msgstr "Jogadores"
+
+msgid "Start match"
+msgstr "Começar partida"
+
+msgid "Waiting for the host…"
+msgstr "À espera do anfitrião…"
+
+msgid "Host"
+msgstr "Anfitrião"
+
+msgid "%d won"
+msgstr "%d ganhas"
+
+msgid "The goal"
+msgstr "O objetivo"
+
+msgid "Score the most points. Each tile you place scores the sum of its three numbers."
+msgstr "Faz mais pontos do que os outros. Cada peça que jogas vale a soma dos seus três números."
+
+msgid "Placing a tile"
+msgstr "Jogar uma peça"
+
+msgid "A tile must share a full side with a tile on the table, and every corner that touches must show the same number."
+msgstr "A peça tem de encostar um lado inteiro a uma peça da mesa, e todos os cantos que se tocam têm de ter o mesmo número."
+
+msgid "Drawing"
+msgstr "Tirar peças"
+
+msgid "If nothing fits, draw a tile. Each draw costs 5 points. After three draws with no luck you lose 10 more and your turn ends."
+msgstr "Se nada encaixa, tira uma peça. Cada uma custa 5 pontos. Depois de três sem sorte, perdes mais 10 e passas a vez."
+
+msgid "Bridge: +40"
+msgstr "Ponte: +40"
+
+msgid "Match one side, and touch another tile with the opposite corner."
+msgstr "Encaixa um lado e toca noutra peça com o canto oposto."
+
+msgid "Hexagon: +50"
+msgstr "Hexágono: +50"
+
+msgid "Place the sixth tile that closes a full circle. Closing two at once scores 60, and three scores 70."
+msgstr "Joga a sexta peça que fecha um círculo completo. Fechar dois de uma vez vale 60, e três vale 70."
+
+msgid "Going out: +25"
+msgstr "Acabar as peças: +25"
+
+msgid "Play your last tile first and you also score the numbers left in everyone else's hands."
+msgstr "Se fores o primeiro a jogar a última peça, ganhas também os números que sobram nas mãos dos outros."
+
+msgid "Blocked"
+msgstr "Jogo bloqueado"
+
+msgid "If nobody can move and no tiles are left to draw, everyone loses the numbers left in their own hand."
+msgstr "Se ninguém pode jogar e já não há peças para tirar, cada um perde os números que tem na mão."
+
+msgid "Who starts"
+msgstr "Quem começa"
+
+msgid "Everyone draws one tile. The highest one starts."
+msgstr "Cada um tira uma peça. A mais alta começa."
+
+msgid "Keep playing rounds until someone reaches 400. The highest score then wins."
+msgstr "Jogam-se rondas até alguém chegar aos 400. Ganha quem tiver mais pontos."
+
+msgid "Learn by playing"
+msgstr "Aprender a jogar uma partida"
+
+msgid "Language"
+msgstr "Idioma"
+
+msgid "Sound"
+msgstr "Som"
+
+msgid "Vibration"
+msgstr "Vibração"
+
+msgid "On"
+msgstr "Ligado"
+
+msgid "Off"
+msgstr "Desligado"
+
+msgid "Screen"
+msgstr "Ecrã"
+
+msgid "Fullscreen on or off (F11)"
+msgstr "Ecrã inteiro sim ou não (F11)"
+
+msgid "Paused"
+msgstr "Em pausa"
+
+msgid "Keep playing"
+msgstr "Continuar a jogar"
+
+msgid "Leave match"
+msgstr "Sair da partida"
+
+msgid "Leave match?"
+msgstr "Sair da partida?"
+
+msgid "You can't come back to it."
+msgstr "Não vais poder voltar a ela."
+
+msgid "It's saved. You can continue it later."
+msgstr "Está guardada. Podes continuá-la mais tarde."
+
+msgid "Continue match"
+msgstr "Continuar partida"
+
+msgid "This replaces your unfinished match."
+msgstr "Substitui a partida que deixaste a meio."
+
+msgid "Welcome back!"
+msgstr "Olá de novo!"
+
+msgid "Leave"
+msgstr "Sair"
+
+msgid "Continue"
+msgstr "Continuar"
+
+msgid "Next round"
+msgstr "Próxima ronda"
+
+msgid "Back to the table"
+msgstr "Voltar à mesa"
+
+msgid "Play again"
+msgstr "Jogar outra vez"
+
+msgid "Home"
+msgstr "Início"
+
+msgid "%d in hand"
+msgstr "%d na mão"
+
+msgid "Fit"
+msgstr "Ver tudo"
+
+msgid "Skip"
+msgstr "Saltar"
+
+msgid "Draw"
+msgstr "Tirar"
+
+msgid "%d left"
+msgstr "%d no monte"
+
+msgid "Next"
+msgstr "Seguinte"
+
+msgid "Finish"
+msgstr "Terminar"
+
+msgid "You"
+msgstr "Tu"
+
+msgid "Match a side"
+msgstr "Encaixa um lado"
+
+msgid "Tap your tile, then tap the glowing spot. Or drag it there."
+msgstr "Toca na peça e depois no lugar que brilha, ou arrasta a peça."
+
+msgid "You score the three numbers on the tile."
+msgstr "Ganhas os três números da peça."
+
+msgid "Which one fits?"
+msgstr "Qual encaixa?"
+
+msgid "Faded tiles don't fit anywhere. Play the bright one."
+msgstr "As peças apagadas não encaixam. Joga a que está acesa."
+
+msgid "Every corner that touches must match. The tile turns itself to fit."
+msgstr "Os cantos que se tocam têm de ser iguais. A peça roda sozinha."
+
+msgid "Nothing fits"
+msgstr "Nada encaixa"
+
+msgid "Draw a tile. It costs 5 points."
+msgstr "Tira uma peça. Custa 5 pontos."
+
+msgid "You can draw up to three times in a turn."
+msgstr "Podes tirar até três peças por vez."
+
+msgid "Lucky! This one fits"
+msgstr "Que sorte! Esta encaixa"
+
+msgid "Play it on the glowing spot."
+msgstr "Joga-a no lugar que brilha."
+
+msgid "Build a bridge"
+msgstr "Faz uma ponte"
+
+msgid "Match one side and touch another tile with the opposite corner."
+msgstr "Encaixa um lado e toca noutra peça com o canto oposto."
+
+msgid "Bridge! That's 40 extra points."
+msgstr "Ponte! São mais 40 pontos."
+
+msgid "Close the circle"
+msgstr "Fecha o círculo"
+
+msgid "Six tiles around one point make a hexagon."
+msgstr "Seis peças à volta de um ponto fazem um hexágono."
+
+msgid "Hexagon! That's 50 extra points."
+msgstr "Hexágono! São mais 50 pontos."
+
+msgid "Go out"
+msgstr "Acaba as peças"
+
+msgid "This is your last tile. Play it before the others run out."
+msgstr "É a tua última peça. Joga-a antes que os outros acabem."
+
+msgid "You get 25 more, plus the 14 points left in the other hands."
+msgstr "Ganhas mais 25, e os 14 pontos das outras mãos."
+
+msgid "%+d points!"
+msgstr "%+d pontos!"
+
+msgid "Wait for your turn"
+msgstr "Espera pela tua vez"
+
+msgid "%s is playing."
+msgstr "%s está a jogar."
+
+msgid "Good start"
+msgstr "Bom começo"
+
+msgid "Tap the middle of the table."
+msgstr "Toca no meio da mesa."
+
+msgid "Where to?"
+msgstr "Para onde vai?"
+
+msgid "Tap a glowing spot, or drag the tile there."
+msgstr "Toca num lugar que brilha, ou arrasta a peça."
+
+msgid "That one doesn't fit"
+msgstr "Essa não encaixa"
+
+msgid "Pick a bright tile, or draw."
+msgstr "Escolhe uma peça acesa, ou tira outra."
+
+msgid "It doesn't fit there"
+msgstr "Não encaixa aí"
+
+msgid "Tap a glowing spot."
+msgstr "Toca num lugar que brilha."
+
+msgid "Enter your name first."
+msgstr "Escreve primeiro o teu nome."
+
+msgid "Enter a valid address, such as 192.168.1.20."
+msgstr "Escreve um endereço válido, como 192.168.1.20."
+
+msgid "Could not create a table (error %d)."
+msgstr "Não foi possível criar a mesa (erro %d)."
+
+msgid "Waiting for friends to join."
+msgstr "À espera que os amigos entrem."
+
+msgid "Could not connect (error %d)."
+msgstr "Não foi possível ligar (erro %d)."
+
+msgid "Connecting…"
+msgstr "A ligar…"
+
+msgid "Start when everyone is here."
+msgstr "Começa quando estiverem todos."
+
+msgid "You're in."
+msgstr "Já estás na mesa."
+
+msgid "Bot %d"
+msgstr "Bot %d"
+
+msgid "%s left"
+msgstr "%s saiu"
+
+msgid "Their tiles can be drawn again."
+msgstr "As suas peças voltaram ao monte."
+
+msgid "Round %d"
+msgstr "Ronda %d"
+
+msgid "Here we go!"
+msgstr "Vamos a isto!"
+
+msgid "You drew the highest tile, so you start."
+msgstr "Tiraste a peça mais alta, por isso começas."
+
+msgid "%s drew the highest tile and starts."
+msgstr "%s tirou a peça mais alta e começa."
+
+msgid "Try another move"
+msgstr "Tenta outra jogada"
+
+msgid "%d for drawing"
+msgstr "%d por tirar peças"
+
+msgid "You drew a tile"
+msgstr "Tiraste uma peça"
+
+msgid "%s drew a tile"
+msgstr "%s tirou uma peça"
+
+msgid "%d points"
+msgstr "%d pontos"
+
+msgid "You can't play"
+msgstr "Não podes jogar"
+
+msgid "%s can't play"
+msgstr "%s não pode jogar"
+
+msgid "Three draws and no luck: %d points."
+msgstr "Três peças e nenhuma encaixou: %d pontos."
+
+msgid "There are no tiles left to draw."
+msgstr "Já não há peças para tirar."
+
+msgid "Round %d is over"
+msgstr "Fim da ronda %d"
+
+msgid "It's a tie!"
+msgstr "Empate!"
+
+msgid "You win!"
+msgstr "Ganhaste!"
+
+msgid "%s wins!"
+msgstr "%s ganhou!"
+
+msgid "You went out: +25, plus %d from the other hands."
+msgstr "Acabaste as peças: +25, e mais %d das outras mãos."
+
+msgid "%s went out: +25, plus %d from the other hands."
+msgstr "%s acabou as peças: +25, e mais %d das outras mãos."
+
+msgid "Nobody can move. Everyone loses what is left in their hand."
+msgstr "Ninguém pode jogar. Cada um perde o que tem na mão."
+
+msgid "Everyone else left."
+msgstr "Os outros saíram."
+
+msgid "Could not connect. Check the code, and that you are on the same Wi-Fi."
+msgstr "Não foi possível ligar. Verifica o código e se estão na mesma rede Wi-Fi."
+
+msgid "The host left."
+msgstr "O anfitrião saiu."
+
+msgid "%s is thinking…"
+msgstr "%s está a pensar…"
+
+msgid "Your turn!"
+msgstr "É a tua vez!"
+
+msgid "Pick a bright tile."
+msgstr "Escolhe uma peça acesa."
+
+msgid "Nothing fits. Draw a tile."
+msgstr "Nada encaixa. Tira uma peça."
+
+msgid "Bridge"
+msgstr "Ponte"
+
+msgid "Hexagon"
+msgstr "Hexágono"
+
+msgid "Double Hexagon"
+msgstr "Hexágono duplo"
+
+msgid "Triple Hexagon"
+msgstr "Hexágono triplo"
+
+msgid "A match needs two to four players."
+msgstr "Uma partida precisa de dois a quatro jogadores."
+
+msgid "The current round is not over."
+msgstr "A ronda ainda não acabou."
+
+msgid "It is not your turn."
+msgstr "Não é a tua vez."
+
+msgid "That piece is not in your tray."
+msgstr "Essa peça não está na tua mão."
+
+msgid "That piece rotation is invalid."
+msgstr "Essa peça não existe assim."
+
+msgid "That placement does not match the board."
+msgstr "A peça não encaixa nesse lugar."
+
+msgid "You have already drawn three tiles this turn."
+msgstr "Já tiraste três peças nesta vez."
+
+msgid "The piece well is empty."
+msgstr "Já não há peças para tirar."
+
+msgid "That player is not in the match."
+msgstr "Esse jogador não está na partida."
+
+msgid "This lobby already has a match in progress."
+msgstr "Esta mesa já tem uma partida a decorrer."
+
+msgid "The lobby is full."
+msgstr "A mesa está cheia."
+
+msgid "That lobby code is not valid."
+msgstr "Esse código não é válido."
+
+msgid "That lobby code uses an unsupported format."
+msgstr "Esse código é de outra versão do jogo."
+
+msgid "That lobby code was typed incorrectly."
+msgstr "O código tem um erro. Confirma as letras."
+
+msgid "That lobby code does not contain a valid port."
+msgstr "Esse código não é válido."
+
+msgid "Quick match"
+msgstr "Partida rápida"
+
+msgid "Back to your table"
+msgstr "Voltar à tua mesa"
+
+msgid "No internet? Use the same Wi-Fi"
+msgstr "Sem internet? Usem o mesmo Wi-Fi"
+
+msgid "Same Wi-Fi"
+msgstr "No mesmo Wi-Fi"
+
+msgid "Everyone must be on the same Wi-Fi. If the player who creates the table leaves, the match ends."
+msgstr "Têm de estar todos no mesmo Wi-Fi. Se quem criou a mesa sair, a partida acaba."
+
+msgid "The address of this device, which friends connect to."
+msgstr "O endereço deste aparelho, ao qual os amigos se ligam."
+
+msgid "Cancel"
+msgstr "Cancelar"
+
+msgid "Away"
+msgstr "Ausente"
+
+msgid "Looking for someone to play…"
+msgstr "À procura de adversário…"
+
+msgid "Nobody is free yet. Still looking…"
+msgstr "Ainda não há ninguém livre. Continuamos à procura…"
+
+msgid "Play the computer instead"
+msgstr "Jogar antes contra o computador"
+
+msgid "Enter the code of the table."
+msgstr "Escreve o código da mesa."
+
+msgid "%s lost connection"
+msgstr "%s perdeu a ligação"
+
+msgid "The computer plays for them."
+msgstr "O computador joga por essa pessoa."
+
+msgid "The computer plays for them until they return."
+msgstr "O computador joga até essa pessoa voltar."
+
+msgid "%s is back"
+msgstr "%s voltou"
+
+msgid "Reconnecting…"
+msgstr "A ligar de novo…"
+
+msgid "The computer is playing for you."
+msgstr "O computador está a jogar por ti."
+
+msgid "I'm back"
+msgstr "Já voltei"
+
+msgid "Hurry up!"
+msgstr "Despacha-te!"
+
+msgid "%d seconds left"
+msgstr "Faltam %d segundos"
+
+msgid "You can't come back to it. The computer will play for you."
+msgstr "Não vais poder voltar a ela. O computador joga por ti."
+
+msgid "That match is over."
+msgstr "Essa partida já acabou."
+
+msgid "Could not reach the server. Check your internet connection."
+msgstr "Não foi possível chegar ao servidor. Verifica a tua ligação à internet."
+
+msgid "The connection was lost."
+msgstr "A ligação perdeu-se."
+
+msgid "Update the game to play online."
+msgstr "Atualiza o jogo para jogares online."
+
+msgid "The server is full. Try again later."
+msgstr "O servidor está cheio. Tenta mais tarde."
+
+msgid "There is no table with that code."
+msgstr "Não há nenhuma mesa com esse código."
+
+msgid "They already started. Join when the match is over."
+msgstr "Já começaram. Entra quando a partida acabar."
+
+msgid "That table is full."
+msgstr "Essa mesa está cheia."
+
+msgid "Fox"
+msgstr "Raposa"
+
+msgid "Otter"
+msgstr "Lontra"
+
+msgid "Owl"
+msgstr "Coruja"
+
+msgid "Bear"
+msgstr "Urso"
+
+msgid "Hedgehog"
+msgstr "Ouriço"
+
+msgid "Panda"
+msgstr "Panda"
+
+msgid "Koala"
+msgstr "Coala"
+
+msgid "Rabbit"
+msgstr "Coelho"
+
+msgid "Badger"
+msgstr "Texugo"
+
+msgid "Penguin"
+msgstr "Pinguim"
+
+msgid "Dolphin"
+msgstr "Golfinho"
+
+msgid "Turtle"
+msgstr "Tartaruga"
+
+msgid "Squirrel"
+msgstr "Esquilo"
+
+msgid "Lynx"
+msgstr "Lince"
+
+msgid "Seal"
+msgstr "Foca"
+
+msgid "Robin"
+msgstr "Pisco"

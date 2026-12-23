@@ -44,16 +44,9 @@ func draw_penalty(player_draw_count: int, failed_after_three: bool = false) -> i
 	return penalty_points
 
 
-func remaining_tray_value(
-	tray_piece_ids: Array,
-	used_piece_ids: Dictionary,
-	piece_definitions: Array[Array]
-) -> int:
+func hand_value(piece_ids: Array, piece_definitions: Array[Array]) -> int:
 	var total := 0
-	for piece_id_value in tray_piece_ids:
-		var piece_id := int(piece_id_value)
-		if used_piece_ids.has(piece_id) or piece_id < 0 or piece_id >= piece_definitions.size():
-			continue
+	for piece_id in piece_ids:
 		total += tile_value(TriominoPieceCatalog.typed_numbers(piece_definitions[piece_id]))
 	return total
 
@@ -66,20 +59,9 @@ func finishing_adjustment(finisher_peer_id: int, remaining_values: Dictionary) -
 	return adjustment
 
 
-func blocked_round_winner(player_order: Array, remaining_values: Dictionary) -> int:
-	var winner_peer_id := -1
-	var lowest_value := 1_000_000
-	for peer_id in player_order:
-		var remaining_value := int(remaining_values.get(peer_id, 0))
-		if remaining_value < lowest_value:
-			lowest_value = remaining_value
-			winner_peer_id = peer_id
-	return winner_peer_id
-
-
-func blocked_round_adjustment(winner_peer_id: int, remaining_values: Dictionary) -> int:
-	var adjustment := -int(remaining_values.get(winner_peer_id, 0))
+## When nobody can move, everyone loses the value of their own remaining tiles.
+func blocked_adjustments(remaining_values: Dictionary) -> Dictionary:
+	var adjustments: Dictionary = {}
 	for peer_id in remaining_values:
-		if int(peer_id) != winner_peer_id:
-			adjustment += int(remaining_values[peer_id])
-	return adjustment
+		adjustments[peer_id] = -int(remaining_values[peer_id])
+	return adjustments

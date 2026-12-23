@@ -2,40 +2,43 @@ class_name TriominoPiece
 extends Control
 
 signal selected(piece: TriominoPiece)
+## The player tapped a tile that was already selected.
+signal turn_requested
+## While dragging: where the middle of the tile should be drawn.
+signal dragged(global_point: Vector2)
+signal dropped
 
-const INK := Color("#34294f")
-const OUTLINE := Color("#4b3a61")
-const SELECTED_OUTLINE := Color("#fff3a6")
-const DISABLED_FILL := Color("#aaa2ad")
-const CARD_FILL := Color("#9b4c2d")
-const CARD_HOVER := Color("#b95f34")
-const PIP_FILL := Color("#fffaf0")
-const DEFAULT_FILL := Color("#f4ead8")
-const PLAYABLE_COLOR := Color("#2fbd83")
-const BLOCKED_COLOR := Color("#ee6572")
-const NUMBER_POSITION_RATIO := 0.49
-const NUMBER_BUBBLE_RATIO := 0.56
-const TILE_COLORS: Array[Color] = [
-	Color("#ffd96a"),
-	Color("#7cddcb"),
-	Color("#ff9d9d"),
-	Color("#a6c6ff"),
-	Color("#c9a8ef"),
-]
+const NO_TINT := Color(1, 1, 1, 0)
+const SELECTED_GLOW := Color("#ffd94a")
+const UNPLAYABLE_DIM := 0.55
+const DRAG_START := 14.0
+const FINGER_LIFT := 64.0
 
 var piece_id := -1
 var numbers: Array[int] = [0, 0, 0]
 var side_length := 108.0
 var orientation_degrees := 0.0
-var fill_color := Color("#f4ead8")
+var tint := NO_TINT
 var is_selected := false
 var is_available := true
-var preview_alpha := 1.0
+var preview_alpha := 1.0:
+	set(value):
+		preview_alpha = value
+		_refresh_face()
 var interactive := true
 var playability_indicator_visible := false
 var can_play_anywhere := false
 var _hovered := false
+var _is_held := false
+var _is_dragging := false
+var _was_selected := false
+var _press_position := Vector2.ZERO
 var _motion_tween: Tween
+var _face := TriominoTileFace.new()
+
+
+func _init() -> void:
+	add_child(_face)
 
 
 func _ready() -> void:
@@ -44,7 +47,7 @@ func _ready() -> void:
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if interactive else Control.CURSOR_ARROW
 	mouse_entered.connect(_on_mouse_entered)
 	mouse_exited.connect(_on_mouse_exited)
-	queue_redraw()
+	_refresh_face()
 
 
 func configure(
@@ -52,35 +55,38 @@ func configure(
 	new_numbers: Array[int],
 	new_side_length: float = 108.0,
 	new_orientation: float = 0.0,
-	new_fill: Color = Color("#f4ead8")
+	new_tint: Color = NO_TINT
 ) -> void:
 	piece_id = new_id
 	numbers = new_numbers.duplicate()
 	side_length = new_side_length
 	orientation_degrees = new_orientation
-	fill_color = new_fill
+	tint = new_tint
 	playability_indicator_visible = false
 	can_play_anywhere = false
-	queue_redraw()
+	_refresh_face()
 
 
 func set_selected(value: bool) -> void:
 	is_selected = value
+	_update_layer()
 	_animate_pose(Vector2(1.075, 1.075) if value else Vector2.ONE, -2.0 if value else 0.0)
-	queue_redraw()
+	_refresh_face()
 
 
 func set_available(value: bool) -> void:
 	is_available = value
 	mouse_filter = Control.MOUSE_FILTER_STOP if value and interactive else Control.MOUSE_FILTER_IGNORE
 	mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND if value and interactive else Control.CURSOR_ARROW
-	queue_redraw()
+	_refresh_face()
 
 
-func set_display_size(box_size: Vector2, new_side_length: float) -> void:
-	custom_minimum_size = box_size
+## Fills a box in the hand.
+func fit_box(box: Rect2, new_side_length: float) -> void:
 	side_length = new_side_length
-	queue_redraw()
+	position = box.position
+	size = box.size
+	_refresh_face()
 
 
 func set_playability_indicator(show_indicator: bool, playable: bool) -> void:
@@ -88,99 +94,54 @@ func set_playability_indicator(show_indicator: bool, playable: bool) -> void:
 		return
 	playability_indicator_visible = show_indicator
 	can_play_anywhere = playable
-	tooltip_text = (
-		"Playable somewhere on the board"
-		if show_indicator and playable
-		else "No legal placement in any rotation" if show_indicator else ""
-	)
-	queue_redraw()
+	_refresh_face()
 
 
 func rotate_numbers_clockwise() -> void:
 	if numbers.size() != 3:
 		return
 	numbers = [numbers[1], numbers[2], numbers[0]]
-	queue_redraw()
+	_refresh_face()
 
 
 func _gui_input(event: InputEvent) -> void:
 	if not interactive or not is_available:
 		return
-	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-		selected.emit(self)
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_press_position = get_global_transform() * event.position
+			_was_selected = is_selected
+			_is_held = true
+			selected.emit(self)
+		elif _is_held:
+			_is_held = false
+			if _is_dragging:
+				_is_dragging = false
+				dropped.emit()
+			elif _was_selected and is_selected:
+				turn_requested.emit()
 		accept_event()
+	elif event is InputEventMouseMotion and _is_held and is_selected:
+		var point := get_global_transform() * (event as InputEventMouseMotion).position
+		if not _is_dragging and point.distance_to(_press_position) > DRAG_START:
+			_is_dragging = true
+		if _is_dragging:
+			# Keep the tile visible above a finger.
+			var lift := FINGER_LIFT if event.device == InputEvent.DEVICE_ID_EMULATION else 0.0
+			dragged.emit(point - Vector2(0.0, lift))
+			accept_event()
 
 
-func _draw() -> void:
-	var center := size * 0.5
-	var vertices := get_triangle_vertices(center, side_length, orientation_degrees)
-	var actual_fill := _playful_fill() if is_available else DISABLED_FILL
-	actual_fill.a = preview_alpha if is_available else 0.35
+func _refresh_face() -> void:
+	_face.position = size * 0.5
 	if interactive:
-		var card_style := StyleBoxFlat.new()
-		card_style.bg_color = CARD_HOVER if _hovered and is_available else CARD_FILL
-		card_style.border_color = SELECTED_OUTLINE if is_selected else Color("#67331f")
-		card_style.set_border_width_all(4 if is_selected else 2)
-		card_style.set_corner_radius_all(15)
-		card_style.shadow_color = Color(0.01, 0.03, 0.035, 0.34)
-		card_style.shadow_size = 8 if is_selected else 4
-		card_style.shadow_offset = Vector2(0, 5)
-		draw_style_box(card_style, Rect2(Vector2(3, 3), size - Vector2(6, 7)))
-
-	var shadow_vertices := PackedVector2Array()
-	for vertex in vertices:
-		shadow_vertices.append(vertex + Vector2(0, 3))
-	var tile_shadow := Color(0.015, 0.04, 0.05, 0.28 * preview_alpha)
-	draw_colored_polygon(shadow_vertices, tile_shadow)
-
-	draw_colored_polygon(PackedVector2Array(vertices), actual_fill)
-	var outline_color := SELECTED_OUTLINE if is_selected else OUTLINE
-	if _hovered and is_available and not is_selected:
-		outline_color = outline_color.lightened(0.22)
-	outline_color.a = preview_alpha
-	var closed := PackedVector2Array([vertices[0], vertices[1], vertices[2], vertices[0]])
-	draw_polyline(closed, outline_color, 5.0 if is_selected else 3.0, true)
-
-	var font := ThemeDB.fallback_font
-	var font_size := int(clamp(side_length * 0.20, 16.0, 25.0))
-	for index in 3:
-		var label_position: Vector2 = center.lerp(vertices[index], NUMBER_POSITION_RATIO)
-		var text := str(numbers[index])
-		var text_size := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
-		var baseline := label_position + Vector2(-text_size.x * 0.5, text_size.y * 0.32)
-		var text_color := INK
-		text_color.a = preview_alpha if is_available else 0.4
-		var pip_fill := PIP_FILL
-		pip_fill.a = 0.74 * preview_alpha if is_available else 0.22
-		draw_circle(label_position, font_size * NUMBER_BUBBLE_RATIO, pip_fill)
-		draw_string(font, baseline, text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_color)
-
-	var pip_color := OUTLINE
-	pip_color.a = 0.35 * preview_alpha
-	draw_circle(center, 3.0, pip_color)
-	if interactive:
-		var points_copy := "%d pts" % (numbers[0] + numbers[1] + numbers[2])
-		var points_size := font.get_string_size(points_copy, HORIZONTAL_ALIGNMENT_LEFT, -1, 10)
-		var points_pos := Vector2(size.x - points_size.x - 10, size.y - 9)
-		var points_color := Color("#ffe5bd")
-		points_color.a = 0.9 if is_available else 0.35
-		draw_string(font, points_pos, points_copy, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, points_color)
-		_draw_playability_indicator()
-
-
-func _draw_playability_indicator() -> void:
-	if not playability_indicator_visible:
-		return
-	var indicator_center := Vector2(size.x - 16.0, 16.0)
-	var indicator_color := PLAYABLE_COLOR if can_play_anywhere else BLOCKED_COLOR
-	draw_circle(indicator_center, 10.0, Color(0.12, 0.09, 0.18, 0.72))
-	draw_circle(indicator_center, 8.0, indicator_color)
-	if can_play_anywhere:
-		draw_line(indicator_center + Vector2(-4.0, 0.0), indicator_center + Vector2(-1.0, 3.0), Color.WHITE, 2.2, true)
-		draw_line(indicator_center + Vector2(-1.0, 3.0), indicator_center + Vector2(4.5, -3.5), Color.WHITE, 2.2, true)
-	else:
-		draw_line(indicator_center + Vector2(-3.5, -3.5), indicator_center + Vector2(3.5, 3.5), Color.WHITE, 2.2, true)
-		draw_line(indicator_center + Vector2(3.5, -3.5), indicator_center + Vector2(-3.5, 3.5), Color.WHITE, 2.2, true)
+		# Triangles hang low around their centre; lift them into the box.
+		_face.position.y += side_length / sqrt(3.0) * 0.25
+	_face.side = side_length
+	_face.show_tile(numbers, is_equal_approx(orientation_degrees, 180.0))
+	var unplayable := playability_indicator_visible and not can_play_anywhere
+	var glow := Color(SELECTED_GLOW, 1.0 if is_selected else 0.0)
+	_face.set_look(preview_alpha, UNPLAYABLE_DIM if unplayable else 0.0, tint, glow)
 
 
 static func get_triangle_vertices(center: Vector2, side: float, degrees: float) -> Array[Vector2]:
@@ -194,22 +155,29 @@ static func get_triangle_vertices(center: Vector2, side: float, degrees: float) 
 
 
 func _on_mouse_entered() -> void:
+	# A finger never hovers, so the pose would stay after a tap.
+	if OS.has_feature("mobile"):
+		return
 	_hovered = true
-	z_index = 20
+	_update_layer()
 	var tilt := -2.5 if piece_id % 2 == 0 else 2.5
 	_animate_pose(Vector2(1.09, 1.09), tilt)
-	queue_redraw()
 
 
 func _on_mouse_exited() -> void:
 	_hovered = false
-	z_index = 10 if is_selected else 0
+	_update_layer()
 	_animate_pose(Vector2(1.075, 1.075) if is_selected else Vector2.ONE, -2.0 if is_selected else 0.0)
-	queue_redraw()
+
+
+## A raised tile overlaps its neighbours.
+func _update_layer() -> void:
+	z_index = 20 if _hovered else (10 if is_selected else 0)
 
 
 func _update_pivot() -> void:
 	pivot_offset = size * 0.5
+	_refresh_face()
 
 
 func _animate_pose(target_scale: Vector2, target_rotation: float) -> void:
@@ -221,9 +189,3 @@ func _animate_pose(target_scale: Vector2, target_rotation: float) -> void:
 	_motion_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 	_motion_tween.tween_property(self, "scale", target_scale, 0.18)
 	_motion_tween.tween_property(self, "rotation_degrees", target_rotation, 0.18)
-
-
-func _playful_fill() -> Color:
-	if fill_color.is_equal_approx(DEFAULT_FILL):
-		return TILE_COLORS[absi(piece_id) % TILE_COLORS.size()]
-	return fill_color

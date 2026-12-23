@@ -1,0 +1,43 @@
+# How Fly.io runs the online server. See "Online server" in README.md.
+#
+# Always deploy with:  fly deploy --ha=false
+# Tables live in the memory of one Machine. A second Machine would have its own
+# tables, and friends could not find each other. Without --ha=false Fly makes two.
+
+app = "tile-table-online"
+primary_region = "fra"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[deploy]
+  # Replaces the one Machine in place. "bluegreen" and "canary" would run two at once.
+  strategy = "rolling"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Never stopped for being quiet, and never joined by another one.
+  auto_stop_machines = "off"
+  auto_start_machines = false
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    # The server itself refuses more than 1000 (MAX_CONNECTIONS).
+    type = "connections"
+    soft_limit = 1000
+    hard_limit = 1100
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/health"
+    interval = "15s"
+    timeout = "5s"
+    grace_period = "10s"
+
+[[restart]]
+  policy = "always"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

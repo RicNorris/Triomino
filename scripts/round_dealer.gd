@@ -4,6 +4,8 @@ extends RefCounted
 var piece_well: Array[int] = []
 var pieces_per_player := 7
 var rng_seed := -1
+# Keeps the rounds of a seeded match different from each other.
+var round_offset := 0
 
 
 func configure_for_player_count(player_count: int) -> void:
@@ -77,7 +79,11 @@ func draw_piece_from_well() -> int:
 	var piece_to_return: int = piece_well[0]
 	piece_well.remove_at(0)
 	return piece_to_return
-	
+
+
+func return_to_well(piece_ids: Array) -> void:
+	piece_well.append_array(piece_ids)
+	_shuffle_ids(piece_well, _create_rng(20_011))
 
 func _shuffle_ids(piece_ids: Array[int], rng: RandomNumberGenerator) -> void:
 	for index in piece_ids.size():
@@ -90,7 +96,8 @@ func _shuffle_ids(piece_ids: Array[int], rng: RandomNumberGenerator) -> void:
 func _create_rng(seed_offset: int) -> RandomNumberGenerator:
 	var rng := RandomNumberGenerator.new()
 	if rng_seed >= 0:
-		rng.seed = rng_seed + seed_offset
+		rng.seed = rng_seed + seed_offset + round_offset * 1_000_003
 	else:
-		rng.randomize()
+		# Online, nobody may work out the shuffle from the time it was made.
+		rng.seed = Crypto.new().generate_random_bytes(8).decode_s64(0)
 	return rng

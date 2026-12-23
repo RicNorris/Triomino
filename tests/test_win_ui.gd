@@ -13,8 +13,36 @@ func _run() -> void:
 	var main: Variant = MainScene.instantiate()
 	root.add_child(main)
 	await process_frame
-	_expect(main.theme != null, "The main scene should use the light theme")
-	_expect(main.board.BOARD_COLOR.get_luminance() > 0.75, "The board should use a light background")
+	main.menus.close()
+	for shape in [Vector2(1280, 800), Vector2(412, 915), Vector2(915, 412)]:
+		main.safe_area.set_anchors_preset(Control.PRESET_TOP_LEFT)
+		# Twice, because the first change may still be held back by the old layout.
+		for attempt in 2:
+			main.safe_area.size = shape
+			await process_frame
+			await process_frame
+		var hud: TriominoGameHud = main.hud
+		_expect(hud.size.is_equal_approx(shape), "The screen should fit in %s, not need %s" % [shape, hud.size])
+		_expect(hud.board.size.y > shape.y * 0.45, "The board should get most of a %s screen" % shape)
+		for control in [hud.hand_tray, hud.player_cards, hud.status, hud.draw_button, hud.menu_button]:
+			_expect(
+				not hud.board.get_global_rect().intersects(control.get_global_rect()),
+				"Nothing should cover the board on a %s screen" % shape
+			)
+
+	# A finger leaves a selected tile, and then the match ends.
+	var piece := TriominoPiece.new()
+	main.hud.add_tile(piece)
+	piece.set_selected(true)
+	piece.mouse_exited.emit()
+	piece.set_selected(false)
+	_expect(piece.z_index == 0, "A tile no longer selected should not stay above the others")
+	piece.mouse_entered.emit()
+	_expect(main.menus.z_index > piece.z_index, "No tile should be drawn above the menus")
+	piece.free()
+	main._open_tutorial()
+	_expect(main.tutorial.z_index >= main.menus.z_index, "The menus should not cover the tutorial")
+	main._close_tutorial()
 
 	main.state.session_active = true
 	main.state.players = {1: "Ricardo"}
@@ -30,20 +58,17 @@ func _run() -> void:
 		"remaining_values": {1: 0},
 		"score_adjustments": {1: 25},
 	})
-	_expect(main.win_overlay.visible, "A win should open the winner window")
-	_expect(not main.lobby_overlay.visible, "The lobby should stay hidden behind the winner window")
-	_expect(main.winner_name_label.text == "RICARDO WINS!", "The winner window should show the display name")
-	_expect("FINAL LEADERBOARD" in main.win_summary_label.text, "The winner window should show the final leaderboard")
-	_expect("42 points" in main.win_summary_label.text, "The leaderboard should show the final score")
+	_expect(main.menus.current() == "results", "A win should open the results")
+	_expect(main.menus.winner_name_label.text == "You win!", "The results should name the winner")
+	_expect(main.menus.results_rows.find_child("Score", true, false).text == "42", "The results should show the score")
 	_expect(main.state.player_wins[1] == 2, "The synchronized match win should be retained")
 
-	main._continue_after_win()
-	_expect(not main.win_overlay.visible, "Continue should close the winner window")
-	_expect(main.lobby_overlay.visible, "Continue should reveal the lobby")
+	main._continue_after_results()
+	_expect(main.menus.current() == "table", "Continue should return to the table")
 	main.queue_free()
 
 	if _failures == 0:
-		print("Winner window and light theme tests passed.")
+		print("Screen layout and results tests passed.")
 		quit()
 	else:
 		printerr("%d winner UI test(s) failed." % _failures)

@@ -1,6 +1,7 @@
-# Triomino Desktop
+# Triomino
 
-An early desktop prototype of the triangular tile game, built with Godot 4.
+A triangular tile game for phones and computers, built with Godot 4. It is laid
+out for a phone held upright and adapts to any window. English and Portuguese.
 
 ## Current playable slice
 
@@ -23,21 +24,33 @@ An early desktop prototype of the triangular tile game, built with Godot 4.
 - The board remains the dominant play surface while every tile in the local
   hand stays visible in one responsive, non-scrolling rack.
 - Accepted draws, placements, score changes, automatic passes, and turn changes
-  use synchronized cartoon-style visual feedback on every peer.
-- Select any available piece from the tray.
-- Rotate the selected piece clockwise with the **Rotate piece** button or the **R** key.
+  use the same animations and sounds on every peer.
+- **Learn to play** teaches the game in six short steps on a real board.
+- Tap a tile and then a glowing spot, or drag the tile to the board. It turns by
+  itself to fit. Tapping a selected tile again (or **R**) turns it by hand.
 - The first piece is always placed at the exact center of the board.
 - Further pieces snap edge-to-edge onto open edges.
 - Both numbers on a shared edge must match.
 - Any additional corner that touches another corner must show the same number.
-- Green edges accept the selected rotation; red edges reject it.
-- Each player has a synchronized score, and a prominent turn badge plus the
-  highlighted player card identify exactly who is playing.
-- A match ends immediately when a player empties their tray. That finisher gets
-  25 points plus the value of every opponent's remaining tiles.
-- If the well is empty and nobody can play, the player with the lowest remaining
-  tray value gets the opponents' remaining values minus their own; the other
-  scores do not change.
+- Glowing spots show everywhere the selected tile fits.
+- The view follows the layout so every tile stays visible. Drag with one finger to
+  move, pinch to zoom, and press **Fit** (or **C**) to see everything again.
+- Settings (name, language, sound, vibration, last match setup) are kept on the
+  device in `user://settings.cfg`.
+- A match against the computer is saved after every move. **Continue match** on the
+  home screen picks it up again.
+- Each player has a synchronized score, and the highlighted player card shows
+  who is playing.
+- Play against one to three computer opponents (easy, medium or hard) with no
+  network.
+- A quick match is one round. A classic match continues over several rounds until
+  one ends with a player at 400 points or more.
+- A round ends when a player empties their tray. That finisher gets 25 points
+  plus the value of every opponent's remaining tiles.
+- If the well is empty and nobody can play, every player loses the value of
+  their own remaining tiles.
+- If someone leaves, their tiles return to the well and play continues. The last
+  player left wins.
 - The highest settled score wins the match. A final leaderboard explains the
   ending, adjustments, tray values, and ranking on every peer.
 - Lobby player rows track match wins until that player leaves the current lobby.
@@ -56,16 +69,25 @@ Open `project.godot` in Godot 4.7 and press **F6/F5**, or run this from a termin
 godot --path .
 ```
 
+## Build the Android test app
+
+Needs the Godot 4.7.1 export templates, the Android SDK and Java 17 or newer.
+
+```powershell
+godot --headless --path . --export-debug "Android test" builds/triomino-test.apk
+```
+
 ## Test multiplayer on one computer
 
 1. Run two copies of the game. In the Godot editor, use **Run Multiple Instances**
    or start the project twice from separate terminals.
-2. In the first copy, enter a display name, click **Use localhost**, then
-   **Host lobby**.
-3. Copy the generated lobby code.
-4. In the second copy, enter a different display name, paste the code, and click
-   **Join lobby**.
-5. In the host window, click **Start game**. Turns, placements, used tiles, and
+2. In the first copy, open **Play with friends**, enter a name, open
+   **No internet? Use the same Wi-Fi**, then **Connection
+   details**, type `127.0.0.1`, then press **Create a table**.
+3. Press **Copy code**.
+4. In the second copy, enter a different name, paste the code, and press
+   **Join with this code**.
+5. In the host window, press **Start match**. Turns, placements, used tiles, and
    scores should now update in both windows.
 
 ## Play over a network
@@ -75,8 +97,46 @@ central relay server.
 
 - On the same Wi-Fi/LAN, the automatically detected local IPv4 address should
   normally work. Allow the game through the host computer's firewall if asked.
-- Over the internet, the host must enter their public IPv4 address before
-  creating the lobby and forward **UDP port 28745** from the router to the host
-  computer. Some carrier-grade NAT connections cannot accept forwarded ports.
-- A future hosted relay/matchmaking service would remove the port-forwarding
-  requirement and make codes work from almost any network.
+- Over the internet, use the online server instead (see **Online server**).
+
+## Online server
+
+Start a server on this computer:
+
+```bash
+godot --headless --path . res://scenes/server.tscn -- --port=28746 --bind=127.0.0.1
+```
+
+Test builds can use it with `ws://127.0.0.1:28746` under **Settings > Test server**.
+Leave out `--bind` to let other devices on the network connect.
+
+### The hosted server
+
+Everybody else plays at `wss://tile-table-online.fly.dev`, set in `project.godot` as
+`triomino/online/server_url`. It is one small Fly.io Machine in Frankfurt (256 MB,
+always on), about $2.53 a month plus $0.02 per GB of traffic. Fly.io's Free plan covers
+$5 a month. There is no spending cap: past $5, the whole month is billed.
+
+These use `flyctl`, which is in `%USERPROFILE%\.fly\bin`. Run them in the project folder.
+
+| To | Run |
+| --- | --- |
+| See whether it is running | `flyctl status` |
+| Read its log | `flyctl logs` |
+| Restart it (about 10 seconds) | `flyctl apps restart tile-table-online` |
+| Stop it, and nearly all costs | `flyctl machine stop 185d139b3d0448` |
+| Start it again | `flyctl machine start 185d139b3d0448` |
+| Put changed server code online | `flyctl deploy --ha=false` |
+
+Restarting, stopping and deploying **end every match being played**. Always deploy with
+`--ha=false`: without it Fly.io makes a second Machine, and friends would land on
+different ones. `Dockerfile` builds the server from only the scripts listed in
+`.dockerignore`, so a new script that the server needs must be added there. `fly.toml`
+holds the settings. If the messages between game and server change, raise `VERSION` in
+`online_server.gd`; older apps are then told to update.
+
+One address can hold 100 connections and 50 tables, out of 1000 and 500 in all.
+
+Measured there on 23 December 2026 with `tests/load_online_server.gd`: 800 people
+playing at once used 117 of 209 MB and about 10% of a processor. Fly.io promises this
+size only 6.25% for long, enough for roughly 400, and lets it go above that for a while.

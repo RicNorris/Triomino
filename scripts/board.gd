@@ -3,47 +3,66 @@ extends Control
 
 signal piece_committed(piece_id: int)
 signal placed_count_changed(count: int)
-signal placement_rejected(reason: String)
-signal placement_requested(piece_id: int, numbers: Array[int], center_offset: Vector2, rotation: float)
-signal view_changed(zoom_percent: int)
+## The player tapped an open spot where the selected tile does not fit.
+signal placement_rejected
+signal placement_requested(piece_id: int, numbers: Array[int], cell: Vector3i)
+## True while the view follows the layout by itself.
+signal auto_fit_changed(is_on: bool)
 
 const PieceScene := preload("res://scripts/triomino_piece.gd")
 const TILE_SIDE := 116.0
 const TILE_BOX := Vector2(138.0, 126.0)
-const SNAP_RADIUS := 72.0
-const TIP_MATCH_TOLERANCE := 3.0
-const EDGE_ROTATIONS: Array[float] = [60.0, 180.0, -60.0]
-const BOARD_COLOR := Color("#fff8df")
-const GRID_COLOR := Color("#ded2e9")
-const CENTER_COLOR := Color("#6256b3")
-const OPEN_EDGE_COLOR := Color("#7c8ed6")
-const LEGAL_EDGE_COLOR := Color("#2fbd83")
-const INVALID_EDGE_COLOR := Color("#ee6572")
-const LEGAL_GHOST_COLOR := Color("#a7ebc5")
-const INVALID_GHOST_COLOR := Color("#ffc1c7")
-const PLAYMAT_CORNER_RADIUS := 23.0
-const MIN_ZOOM := 0.45
+# How far from a spot a pointer still counts as on it, in screen units.
+const POINTER_REACH := 46.0
+# Movement beyond this is a drag, not a tap.
+const TAP_SLOP := 12.0
+const LEGAL_COLOR := Color("#7dffb2")
+const START_COLOR := Color(1.0, 1.0, 1.0, 0.28)
+const SHADOW_COLOR := Color(0.07, 0.04, 0.2, 0.35)
+const MIN_ZOOM := 0.2
 const MAX_ZOOM := 1.8
+# The closest the automatic view gets, so the first tiles are not enormous.
+const MAX_FIT_ZOOM := 1.15
+# Clear space around the layout and its open spots, in tile sides.
+const FIT_MARGIN := 0.08
+const DROP_SECONDS := 0.42
 const ZOOM_STEP := 1.14
 
 var selected_piece_id := -1
 var selected_numbers: Array[int] = []
+# Each entry is {"node", "piece_id", "numbers", "cell"}.
 var placed_pieces: Array[Dictionary] = []
-var _mouse_position := Vector2.ZERO
-var _last_screen_mouse := Vector2.ZERO
-var _hover_candidate: Dictionary = {}
+var grid := TriominoGrid.new()
+## When set, only this cell accepts a tile. The tutorial uses it.
+var only_cell: Variant = null
+# Spots for the selected tile: cell -> its numbers, turned to fit there.
+var _fits: Dictionary = {}
+# The spot under the pointer, or null.
+var _candidate: Variant = null
+# In screen units. INF while nothing is pointing at the board.
+var _pointer := Vector2.INF
 var _ghost: TriominoPiece
-var _last_size := Vector2.ZERO
 var _view_zoom := 1.0
 var _view_offset := Vector2.ZERO
+# Off after the player zooms or pans, on again with Fit or a new round.
+var _auto_fit := true:
+	set(value):
+		if _auto_fit != value:
+			_auto_fit = value
+			auto_fit_changed.emit(value)
+var _view_tween: Tween
+var _is_pressed := false
 var _is_panning := false
+var _press_position := Vector2.ZERO
+# Fingers on the board: index -> position.
+var _touches: Dictionary = {}
 var _drop_tweens: Dictionary = {}
 
 
 func _ready() -> void:
 	clip_contents = true
-	_last_size = size
 	resized.connect(_on_resized)
+	mouse_exited.connect(_point_at.bind(Vector2.INF))
 	_create_ghost()
 	queue_redraw()
 
@@ -51,15 +70,18 @@ func _ready() -> void:
 func select_piece(piece_id: int, numbers: Array[int]) -> void:
 	selected_piece_id = piece_id
 	selected_numbers = numbers.duplicate()
-	_update_candidate(_mouse_position)
+	_fits = grid.fitting_cells(numbers)
+	if only_cell != null:
+		_fits = {only_cell: _fits[only_cell]} if _fits.has(only_cell) else {}
+	_update_candidate()
 	queue_redraw()
 
 
 func clear_selection() -> void:
 	selected_piece_id = -1
 	selected_numbers.clear()
-	_hover_candidate.clear()
-	_update_ghost()
+	_fits.clear()
+	_update_candidate()
 	queue_redraw()
 
 
@@ -72,324 +94,238 @@ func reset_board() -> void:
 		var node: TriominoPiece = placed.node
 		node.queue_free()
 	placed_pieces.clear()
+	grid.clear()
 	clear_selection()
-	reset_view()
+	_auto_fit = true
+	_fit_view(false)
 	placed_count_changed.emit(0)
 	queue_redraw()
 
 
-func zoom_in() -> void:
-	_zoom_at(size * 0.5, _view_zoom * ZOOM_STEP)
-
-
-func zoom_out() -> void:
-	_zoom_at(size * 0.5, _view_zoom / ZOOM_STEP)
-
-
 func reset_view() -> void:
-	#_view_zoom = 1.0
-	_view_offset = Vector2.ZERO
-	_apply_view_transform()
-	view_changed.emit(get_zoom_percent())
-	queue_redraw()
-
-
-func get_zoom_percent() -> int:
-	return int(round(_view_zoom * 100.0))
+	_auto_fit = true
+	_fit_view(true)
 
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		_last_screen_mouse = event.position
-		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			_zoom_at(event.position, _view_zoom * ZOOM_STEP)
-			accept_event()
-			return
-		if event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			_zoom_at(event.position, _view_zoom / ZOOM_STEP)
-			accept_event()
-			return
-		if event.button_index in [MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT]:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_touches[event.index] = event.position
+		else:
+			_touches.erase(event.index)
+		if _touches.size() > 1:
+			_is_pressed = false
+			_is_panning = false
+	elif event is InputEventScreenDrag:
+		_on_finger_moved(event.index, event.position)
+	elif event is InputEventMouseButton:
+		_on_mouse_button(event)
+	elif event is InputEventMouseMotion and _touches.size() < 2:
+		_on_mouse_moved(event)
+
+
+## A finger also arrives here as the left mouse button.
+func _on_mouse_button(event: InputEventMouseButton) -> void:
+	match event.button_index:
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN:
+			if event.pressed:
+				var step := ZOOM_STEP if event.button_index == MOUSE_BUTTON_WHEEL_UP else 1.0 / ZOOM_STEP
+				_zoom_by_hand(event.position, event.position, _view_zoom * step)
+		MOUSE_BUTTON_MIDDLE, MOUSE_BUTTON_RIGHT:
 			_is_panning = event.pressed
-			mouse_default_cursor_shape = Control.CURSOR_DRAG if _is_panning else Control.CURSOR_CROSS
-			accept_event()
+		MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_is_pressed = true
+				_press_position = event.position
+				_point_at(event.position)
+			else:
+				if _is_pressed and not _is_panning:
+					_tap(event.position)
+				_is_pressed = false
+				_is_panning = false
+				if event.device == InputEvent.DEVICE_ID_EMULATION:
+					_point_at(Vector2.INF)
+	accept_event()
+
+
+func _on_mouse_moved(event: InputEventMouseMotion) -> void:
+	if _is_pressed and not _is_panning and event.position.distance_to(_press_position) > TAP_SLOP:
+		_is_panning = true
+		_view_offset += event.position - _press_position - event.relative
+	if _is_panning:
+		_take_manual_control()
+		_view_offset += event.relative
+		_apply_view_transform()
+		queue_redraw()
+		accept_event()
+	_point_at(event.position)
+
+
+## Two fingers zoom and move the board together.
+func _on_finger_moved(index: int, finger_position: Vector2) -> void:
+	if not _touches.has(index):
+		return
+	var before := _pinch()
+	_touches[index] = finger_position
+	if _touches.size() < 2:
+		return
+	var after := _pinch()
+	if before.z > 1.0:
+		_zoom_by_hand(
+			Vector2(before.x, before.y), Vector2(after.x, after.y), _view_zoom * after.z / before.z
+		)
+	accept_event()
+
+
+## The point between the first two fingers, and in z how far apart they are.
+func _pinch() -> Vector3:
+	if _touches.size() < 2:
+		return Vector3.ZERO
+	var first: Vector2 = _touches.values()[0]
+	var second: Vector2 = _touches.values()[1]
+	var middle := (first + second) * 0.5
+	return Vector3(middle.x, middle.y, first.distance_to(second))
+
+
+func _tap(screen_position: Vector2) -> void:
+	_point_at(screen_position)
+	if selected_piece_id < 0:
+		return
+	if place_here():
+		return
+	var world := _screen_to_world(screen_position)
+	for cell: Vector3i in grid.open_cells():
+		if world.distance_to(_cell_center(cell)) < _reach():
+			placement_rejected.emit()
 			return
-		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			_mouse_position = _screen_to_world(event.position)
-			_update_candidate(_mouse_position)
-			if selected_piece_id >= 0 and not _hover_candidate.is_empty():
-				if _hover_candidate.is_legal:
-					placement_requested.emit(
-						selected_piece_id,
-						selected_numbers.duplicate(),
-						_hover_candidate.center - size * 0.5,
-						_hover_candidate.rotation
-					)
-				else:
-					placement_rejected.emit("The touching corner numbers must match.")
-				accept_event()
-	elif event is InputEventMouseMotion:
-		_last_screen_mouse = event.position
-		if _is_panning:
-			_view_offset += event.relative
-			_apply_view_transform()
-			queue_redraw()
-			accept_event()
-			return
-		_mouse_position = _screen_to_world(event.position)
-		_update_candidate(_mouse_position)
+
+
+## Moves the preview to a point on the screen, for a tile dragged from the hand.
+## Returns true when the tile would land there.
+func preview_at(global_point: Vector2) -> bool:
+	if get_global_rect().has_point(global_point):
+		_point_at(get_global_transform().affine_inverse() * global_point)
+	else:
+		_point_at(Vector2.INF)
+	return _candidate != null
+
+
+## Plays the selected tile where the preview is. Returns false without one.
+func place_here() -> bool:
+	if _candidate == null:
+		return false
+	var numbers: Array[int] = _fits[_candidate]
+	placement_requested.emit(selected_piece_id, numbers.duplicate(), _candidate)
+	return true
+
+
+func stop_preview() -> void:
+	_point_at(Vector2.INF)
+
+
+## Size of a tile as it appears now, for a tile dragged over the board.
+func shown_tile_side() -> float:
+	return TILE_SIDE * _view_zoom
 
 
 func _draw() -> void:
-	var playmat_style := StyleBoxFlat.new()
-	playmat_style.bg_color = BOARD_COLOR
-	playmat_style.set_corner_radius_all(int(PLAYMAT_CORNER_RADIUS))
-	playmat_style.anti_aliasing = true
-	draw_style_box(playmat_style, Rect2(Vector2.ZERO, size))
-	_draw_grid()
-	_draw_doodles()
-	draw_set_transform(_view_offset + size * 0.5 * (Vector2.ONE - Vector2(_view_zoom, _view_zoom)), 0.0, Vector2(_view_zoom, _view_zoom))
-
-	if placed_pieces.is_empty():
-		var board_center := size * 0.5
-		draw_circle(board_center, 34.0, Color("#fff0a8"))
-		draw_circle(board_center, 25.0, Color("#ff9d9d"), false, 5.0, true)
-		draw_circle(board_center, 12.0, CENTER_COLOR, false, 3.0, true)
-		draw_line(board_center - Vector2(21, 0), board_center + Vector2(21, 0), CENTER_COLOR, 3.0, true)
-		draw_line(board_center - Vector2(0, 21), board_center + Vector2(0, 21), CENTER_COLOR, 3.0, true)
-		var hint := "DROP YOUR FIRST TILE HERE!"
-		var font := ThemeDB.fallback_font
-		var hint_size := font.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12)
-		draw_string(font, board_center + Vector2(-hint_size.x * 0.5, 58), hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 12, CENTER_COLOR)
-	else:
-		_draw_open_edges()
-
-
-func _draw_grid() -> void:
-	var spacing := 36.0
-	var x := fmod(size.x * 0.5, spacing)
-	while x < size.x:
-		var y := fmod(size.y * 0.5, spacing)
-		while y < size.y:
-			if not _point_inside_rounded_playmat(Vector2(x, y)):
-				y += spacing
-				continue
-			var grid_index := int(x / spacing) + int(y / spacing)
-			var dot_color := Color("#e8bfc9") if grid_index % 5 == 0 else GRID_COLOR
-			draw_circle(Vector2(x, y), 1.65 if grid_index % 5 == 0 else 1.15, dot_color)
-			y += spacing
-		x += spacing
-
-
-func _point_inside_rounded_playmat(point: Vector2) -> bool:
-	var nearest := Vector2(
-		clampf(point.x, PLAYMAT_CORNER_RADIUS, size.x - PLAYMAT_CORNER_RADIUS),
-		clampf(point.y, PLAYMAT_CORNER_RADIUS, size.y - PLAYMAT_CORNER_RADIUS)
+	draw_set_transform(
+		_view_offset + size * 0.5 * (1.0 - _view_zoom), 0.0, Vector2(_view_zoom, _view_zoom)
 	)
-	return point.distance_squared_to(nearest) <= PLAYMAT_CORNER_RADIUS * PLAYMAT_CORNER_RADIUS
+	for cell: Vector3i in grid.tiles:
+		var shadow := _slot_shape(cell, 1.0)
+		for index in shadow.size():
+			shadow[index] += Vector2(0, 9)
+		draw_colored_polygon(shadow, SHADOW_COLOR)
+	if selected_piece_id >= 0 or grid.is_empty():
+		_draw_open_slots()
 
 
-func _draw_doodles() -> void:
-	var yellow := Color(1.0, 0.76, 0.2, 0.6)
-	var pink := Color(1.0, 0.43, 0.51, 0.48)
-	var purple := Color(0.39, 0.34, 0.7, 0.4)
-	var mint := Color(0.2, 0.72, 0.58, 0.45)
-	var sun_center := Vector2(42, 42)
-	draw_circle(sun_center, 10, yellow, false, 3, true)
-	for spoke in 8:
-		var direction := Vector2.from_angle(float(spoke) * TAU / 8.0)
-		draw_line(sun_center + direction * 15, sun_center + direction * 22, yellow, 3, true)
-	draw_circle(Vector2(size.x - 46, 39), 14, pink, false, 4, true)
-	draw_circle(Vector2(size.x - 46, 39), 4, pink)
-	var triangle := PackedVector2Array([
-		Vector2(38, size.y - 30),
-		Vector2(53, size.y - 55),
-		Vector2(68, size.y - 30),
-		Vector2(38, size.y - 30),
-	])
-	draw_polyline(triangle, mint, 4, true)
-	var wave := PackedVector2Array()
-	for wave_step in 7:
-		wave.append(Vector2(size.x - 105 + wave_step * 12, size.y - 40 + sin(float(wave_step) * 1.7) * 7))
-	draw_polyline(wave, purple, 4, true)
-
-
-func _draw_open_edges() -> void:
-	for placed in placed_pieces:
-		var vertices := TriominoPiece.get_triangle_vertices(placed.center, TILE_SIDE, placed.rotation)
-		for edge_index in 3:
-			var candidate := _candidate_across_edge(placed, edge_index)
-			if _position_is_free(candidate.center):
-				var start: Vector2 = vertices[edge_index]
-				var finish: Vector2 = vertices[(edge_index + 1) % 3]
-				var edge_color := OPEN_EDGE_COLOR
-				if selected_piece_id >= 0:
-					edge_color = LEGAL_EDGE_COLOR if _candidate_is_legal(candidate, selected_numbers) else INVALID_EDGE_COLOR
-				var edge_start := start.lerp(finish, 0.16)
-				var edge_finish := start.lerp(finish, 0.84)
-				draw_line(edge_start, edge_finish, edge_color, 5.0, true)
-				draw_circle(edge_start, 2.5, edge_color)
-				draw_circle(edge_finish, 2.5, edge_color)
-
-
-func _update_candidate(mouse_position: Vector2) -> void:
-	_hover_candidate.clear()
+## Shows only the spots where the selected tile fits, in any rotation.
+func _draw_open_slots() -> void:
 	if selected_piece_id < 0:
-		_update_ghost()
+		_draw_slot(TriominoGrid.ORIGIN, START_COLOR, false)
 		return
-
-	if placed_pieces.is_empty():
-		_hover_candidate = {"center": size * 0.5, "rotation": 0.0, "is_legal": true}
-	else:
-		var best_distance := SNAP_RADIUS / _view_zoom
-		for placed in placed_pieces:
-			for edge_index in 3:
-				var candidate := _candidate_across_edge(placed, edge_index)
-				if not _position_is_free(candidate.center):
-					continue
-				var distance := mouse_position.distance_to(candidate.center)
-				if distance < best_distance:
-					best_distance = distance
-					candidate["is_legal"] = _candidate_is_legal(candidate, selected_numbers)
-					_hover_candidate = candidate
-	_update_ghost()
-	queue_redraw()
+	for cell: Vector3i in _fits:
+		_draw_slot(cell, LEGAL_COLOR, true)
 
 
-func _candidate_across_edge(placed: Dictionary, edge_index: int) -> Dictionary:
-	var vertices := TriominoPiece.get_triangle_vertices(placed.center, TILE_SIDE, placed.rotation)
-	var edge_midpoint: Vector2 = (vertices[edge_index] + vertices[(edge_index + 1) % 3]) * 0.5
-	return {
-		"center": edge_midpoint * 2.0 - placed.center,
-		"rotation": fmod(placed.rotation + EDGE_ROTATIONS[edge_index] + 360.0, 360.0)
-	}
+func _draw_slot(cell: Vector3i, color: Color, is_filled: bool) -> void:
+	var shape := _slot_shape(cell, 0.84)
+	if is_filled:
+		draw_colored_polygon(shape, Color(color, 0.25))
+	shape.append(shape[0])
+	shape.append(shape[1])
+	draw_polyline(shape, color, 5.0 if is_filled else 3.5, true)
 
 
-func _position_is_free(candidate_center: Vector2) -> bool:
-	for placed in placed_pieces:
-		if candidate_center.distance_to(placed.center) < 5.0:
-			return false
-	return true
-
-
-func _candidate_is_legal(candidate: Dictionary, candidate_numbers: Array[int]) -> bool:
-	var candidate_vertices := TriominoPiece.get_triangle_vertices(
-		candidate.center,
-		TILE_SIDE,
-		candidate.rotation
+## A triangle with softened corners filling this share of a cell.
+func _slot_shape(cell: Vector3i, share: float) -> PackedVector2Array:
+	var vertices := TriominoPiece.get_triangle_vertices(
+		_cell_center(cell), TILE_SIDE * share, TriominoGrid.rotation_degrees_of(cell)
 	)
-	for placed in placed_pieces:
-		var placed_vertices := TriominoPiece.get_triangle_vertices(
-			placed.center,
-			TILE_SIDE,
-			placed.rotation
-		)
-		for candidate_index in 3:
-			for placed_index in 3:
-				if candidate_vertices[candidate_index].distance_to(placed_vertices[placed_index]) <= TIP_MATCH_TOLERANCE:
-					if candidate_numbers[candidate_index] != placed.numbers[placed_index]:
-						return false
-	return true
+	var shape := PackedVector2Array()
+	for index in 3:
+		var corner := vertices[index]
+		var before := corner.lerp(vertices[(index + 2) % 3], 0.14)
+		var after := corner.lerp(vertices[(index + 1) % 3], 0.14)
+		for step in 5:
+			shape.append(before.bezier_interpolate(before.lerp(corner, 0.67), after.lerp(corner, 0.67), after, step / 4.0))
+	return shape
+
+
+func _point_at(screen_position: Vector2) -> void:
+	_pointer = screen_position
+	_update_candidate()
+
+
+## In board units. Never less than most of a tile, however far in the view is.
+func _reach() -> float:
+	return maxf(POINTER_REACH / _view_zoom, TILE_SIDE * 0.5)
+
+
+func _update_candidate() -> void:
+	_candidate = null
+	if _pointer.is_finite():
+		var world := _screen_to_world(_pointer)
+		# The first tile always goes in the centre, wherever the pointer is.
+		var best_distance := INF if grid.is_empty() else _reach()
+		for cell: Vector3i in _fits:
+			var distance := world.distance_to(_cell_center(cell))
+			if distance < best_distance:
+				best_distance = distance
+				_candidate = cell
+	_update_ghost()
+
+
+func _cell_center(cell: Vector3i) -> Vector2:
+	return size * 0.5 + TriominoGrid.center_of(cell, TILE_SIDE)
 
 
 func can_place_numbers_anywhere(piece_numbers: Array[int]) -> bool:
-	if piece_numbers.size() != 3:
-		return false
-	if placed_pieces.is_empty():
-		return true
-	var rotated_numbers: Array[int] = piece_numbers.duplicate()
-	for number_rotation in 3:
-		for placed in placed_pieces:
-			for edge_index in 3:
-				var candidate := _candidate_across_edge(placed, edge_index)
-				if not _position_is_free(candidate.center):
-					continue
-				if _candidate_is_legal(candidate, rotated_numbers):
-					return true
-		rotated_numbers = [rotated_numbers[1], rotated_numbers[2], rotated_numbers[0]]
-	return false
+	return grid.can_fit_anywhere(piece_numbers)
 
 
-func is_network_placement_legal(center_offset: Vector2, rotation: float, numbers: Array[int]) -> bool:
-	var requested_center := size * 0.5 + center_offset
-	if placed_pieces.is_empty():
-		return requested_center.distance_to(size * 0.5) <= TIP_MATCH_TOLERANCE \
-			and absf(angle_difference(deg_to_rad(rotation), 0.0)) <= 0.001
-
-	for placed in placed_pieces:
-		for edge_index in 3:
-			var candidate := _candidate_across_edge(placed, edge_index)
-			if candidate.center.distance_to(requested_center) > TIP_MATCH_TOLERANCE:
-				continue
-			if absf(angle_difference(deg_to_rad(candidate.rotation), deg_to_rad(rotation))) > 0.001:
-				continue
-			return _position_is_free(candidate.center) and _candidate_is_legal(candidate, numbers)
-	return false
+func commit_network_piece(piece_id: int, numbers: Array[int], cell: Vector3i) -> void:
+	grid.place(cell, numbers)
+	_place_piece(piece_id, numbers, cell)
 
 
-func get_placement_features(center_offset: Vector2, rotation: float) -> Dictionary:
-	var candidate_vertices := TriominoPiece.get_triangle_vertices(
-		size * 0.5 + center_offset,
-		TILE_SIDE,
-		rotation
-	)
-	var touching_corner_count := 0
-	var completed_hexagons := 0
-
-	for candidate_vertex in candidate_vertices:
-		var triangles_already_at_corner := 0
-		for placed in placed_pieces:
-			var placed_vertices := TriominoPiece.get_triangle_vertices(
-				placed.center,
-				TILE_SIDE,
-				placed.rotation
-			)
-			for placed_vertex in placed_vertices:
-				if candidate_vertex.distance_to(placed_vertex) <= TIP_MATCH_TOLERANCE:
-					triangles_already_at_corner += 1
-					break
-		if triangles_already_at_corner > 0:
-			touching_corner_count += 1
-		if triangles_already_at_corner == 5:
-			completed_hexagons += 1
-
-	return {
-		"touching_corners": touching_corner_count,
-		"hexagons": completed_hexagons,
-		"bridge": touching_corner_count == 3 and completed_hexagons == 0
-	}
-
-
-func commit_network_piece(
-	piece_id: int,
-	numbers: Array[int],
-	center_offset: Vector2,
-	rotation: float
-) -> void:
-	var candidate := {
-		"center": size * 0.5 + center_offset,
-		"rotation": rotation,
-		"is_legal": true
-	}
-	_place_piece(piece_id, numbers, candidate)
-
-
-func _place_piece(piece_id: int, numbers: Array[int], candidate: Dictionary) -> void:
+func _place_piece(piece_id: int, numbers: Array[int], cell: Vector3i) -> void:
 	var piece := PieceScene.new() as TriominoPiece
 	piece.interactive = false
 	piece.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	piece.custom_minimum_size = TILE_BOX
 	piece.size = TILE_BOX
-	piece.configure(piece_id, numbers, TILE_SIDE, candidate.rotation)
+	piece.configure(piece_id, numbers, TILE_SIDE, TriominoGrid.rotation_degrees_of(cell))
 	add_child(piece)
 	placed_pieces.append({
 		"node": piece,
 		"piece_id": piece_id,
 		"numbers": numbers.duplicate(),
-		"center": candidate.center,
-		"rotation": candidate.rotation
+		"cell": cell,
 	})
-	_update_piece_transform(piece, candidate.center)
+	_update_piece_transform(piece, _cell_center(cell))
 	if piece.is_inside_tree():
 		piece.pivot_offset = piece.size * 0.5
 		var target_scale := Vector2(_view_zoom, _view_zoom)
@@ -398,8 +334,8 @@ func _place_piece(piece_id: int, numbers: Array[int], candidate: Dictionary) -> 
 		piece.modulate.a = 0.0
 		var drop_tween := piece.create_tween().set_parallel(true)
 		drop_tween.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
-		drop_tween.tween_property(piece, "scale", target_scale, 0.42)
-		drop_tween.tween_property(piece, "rotation_degrees", 0.0, 0.42)
+		drop_tween.tween_property(piece, "scale", target_scale, DROP_SECONDS)
+		drop_tween.tween_property(piece, "rotation_degrees", 0.0, DROP_SECONDS)
 		drop_tween.tween_property(piece, "modulate:a", 1.0, 0.24)
 		var piece_instance_id := piece.get_instance_id()
 		_drop_tweens[piece_instance_id] = drop_tween
@@ -407,6 +343,7 @@ func _place_piece(piece_id: int, numbers: Array[int], candidate: Dictionary) -> 
 			_drop_tweens.erase(piece_instance_id)
 		)
 	clear_selection()
+	_follow_new_tile(cell)
 	piece_committed.emit(piece_id)
 	placed_count_changed.emit(placed_pieces.size())
 	queue_redraw()
@@ -416,7 +353,7 @@ func _create_ghost() -> void:
 	_ghost = PieceScene.new() as TriominoPiece
 	_ghost.interactive = false
 	_ghost.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_ghost.preview_alpha = 0.48
+	_ghost.preview_alpha = 0.8
 	_ghost.custom_minimum_size = TILE_BOX
 	_ghost.size = TILE_BOX
 	_ghost.visible = false
@@ -424,37 +361,95 @@ func _create_ghost() -> void:
 
 
 func _update_ghost() -> void:
-	if selected_piece_id < 0 or _hover_candidate.is_empty():
-		_ghost.visible = false
+	_ghost.visible = _candidate != null
+	if _candidate == null:
 		return
-	_ghost.visible = true
-	var ghost_color := LEGAL_GHOST_COLOR if _hover_candidate.is_legal else INVALID_GHOST_COLOR
-	_ghost.configure(selected_piece_id, selected_numbers, TILE_SIDE, _hover_candidate.rotation, ghost_color)
-	_update_piece_transform(_ghost, _hover_candidate.center)
+	_ghost.configure(selected_piece_id, _fits[_candidate], TILE_SIDE, TriominoGrid.rotation_degrees_of(_candidate))
+	_update_piece_transform(_ghost, _cell_center(_candidate))
 	move_child(_ghost, get_child_count() - 1)
 
 
 func _on_resized() -> void:
-	var center_shift := (size - _last_size) * 0.5
-	if not placed_pieces.is_empty() and not center_shift.is_zero_approx():
-		for placed in placed_pieces:
-			var old_center: Vector2 = placed.center
-			placed.center = old_center + center_shift
-	_last_size = size
+	if _auto_fit:
+		_fit_view(false)
 	_apply_view_transform()
-	_mouse_position = _screen_to_world(_last_screen_mouse)
-	_update_candidate(_mouse_position)
+	_update_candidate()
 	queue_redraw()
 
 
-func _zoom_at(screen_point: Vector2, requested_zoom: float) -> void:
-	var world_point := _screen_to_world(screen_point)
-	_view_zoom = clampf(requested_zoom, MIN_ZOOM, MAX_ZOOM)
-	_view_offset = screen_point - size * 0.5 - (world_point - size * 0.5) * _view_zoom
+## Every tile and every spot where one could go, relative to the board's centre.
+func _layout_bounds() -> Rect2:
+	var cells: Array = grid.tiles.keys() + grid.open_cells()
+	var bounds := _cell_bounds(cells[0])
+	for cell: Vector3i in cells:
+		bounds = bounds.merge(_cell_bounds(cell))
+	return bounds.grow(TILE_SIDE * FIT_MARGIN)
+
+
+func _cell_bounds(cell: Vector3i) -> Rect2:
+	var center := TriominoGrid.center_of(cell, TILE_SIDE)
+	var bounds := Rect2(center, Vector2.ZERO)
+	for vertex in TriominoPiece.get_triangle_vertices(center, TILE_SIDE, TriominoGrid.rotation_degrees_of(cell)):
+		bounds = bounds.expand(vertex)
+	return bounds
+
+
+func _is_in_view(bounds: Rect2) -> bool:
+	var on_screen := Rect2(size * 0.5 + _view_offset + bounds.position * _view_zoom, bounds.size * _view_zoom)
+	return Rect2(Vector2.ZERO, size).grow(1.0).encloses(on_screen)
+
+
+## Moves the view only when it has to, so the board does not jump every turn.
+func _follow_new_tile(cell: Vector3i) -> void:
+	if _auto_fit and not _is_in_view(_layout_bounds()):
+		_fit_view(true, DROP_SECONDS)
+	elif not _auto_fit and not _is_in_view(_cell_bounds(cell)):
+		_auto_fit = true
+		_fit_view(true, DROP_SECONDS)
+
+
+func _fit_view(animate: bool, delay: float = 0.0) -> void:
+	_stop_view_tween()
+	if size.x <= 0.0 or size.y <= 0.0:
+		return
+	var bounds := _layout_bounds()
+	var zoom := clampf(minf(size.x / bounds.size.x, size.y / bounds.size.y), MIN_ZOOM, MAX_FIT_ZOOM)
+	var target := Vector3(-bounds.get_center().x * zoom, -bounds.get_center().y * zoom, zoom)
+	if not animate or not is_inside_tree():
+		_set_view(target)
+		return
+	_view_tween = create_tween()
+	_view_tween.set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	var start := Vector3(_view_offset.x, _view_offset.y, _view_zoom)
+	_view_tween.tween_method(_set_view, start, target, 0.45).set_delay(delay)
+
+
+## x and y are the offset, z is the zoom.
+func _set_view(view: Vector3) -> void:
+	_view_offset = Vector2(view.x, view.y)
+	_view_zoom = view.z
 	_apply_view_transform()
-	_mouse_position = _screen_to_world(screen_point)
-	_update_candidate(_mouse_position)
-	view_changed.emit(get_zoom_percent())
+	queue_redraw()
+
+
+func _stop_view_tween() -> void:
+	if _view_tween != null and _view_tween.is_valid():
+		_view_tween.kill()
+
+
+func _take_manual_control() -> void:
+	_auto_fit = false
+	_stop_view_tween()
+
+
+## Zooms so that the board point under `from` ends up under `to`.
+func _zoom_by_hand(from: Vector2, to: Vector2, requested_zoom: float) -> void:
+	_take_manual_control()
+	var world_point := _screen_to_world(from)
+	_view_zoom = clampf(requested_zoom, MIN_ZOOM, MAX_ZOOM)
+	_view_offset = to - size * 0.5 - (world_point - size * 0.5) * _view_zoom
+	_apply_view_transform()
+	_update_candidate()
 	queue_redraw()
 
 
@@ -470,9 +465,9 @@ func _apply_view_transform() -> void:
 	for placed in placed_pieces:
 		var placed_node: TriominoPiece = placed.node
 		_finish_drop_animation(placed_node)
-		_update_piece_transform(placed_node, placed.center)
-	if _ghost != null and not _hover_candidate.is_empty():
-		_update_piece_transform(_ghost, _hover_candidate.center)
+		_update_piece_transform(placed_node, _cell_center(placed.cell))
+	if _candidate != null:
+		_update_piece_transform(_ghost, _cell_center(_candidate))
 
 
 func _update_piece_transform(piece: TriominoPiece, world_center: Vector2) -> void:

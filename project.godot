@@ -13,26 +13,38 @@ config_version=5
 config/name="Triomino"
 run/main_scene="res://scenes/main.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
-config/icon="res://icon.svg"
+config/icon="res://assets/icon/icon.png"
+boot_splash/bg_color=Color(0.17254902, 0.14117648, 0.38039216, 1)
+boot_splash/image="res://assets/icon/foreground.png"
+boot_splash/stretch_mode=0
+config/quit_on_go_back=false
 
 [display]
 
 window/size/viewport_width=1280
 window/size/viewport_height=800
 window/size/mode=2
-window/stretch/mode="canvas_items"
-window/stretch/aspect="expand"
+window/handheld/orientation=1
 
 [editor]
 
 version_control/plugin_name="GitPlugin"
 version_control/autoload_on_startup=true
 
+[internationalization]
+
+locale/translations=PackedStringArray("res://assets/pt.po")
+
 [physics]
 
 3d/physics_engine="Jolt Physics"
+
+[triomino]
+
+online/server_url="wss://tile-table-online.fly.dev"
 
 [rendering]
 
 renderer/rendering_method="gl_compatibility"
 renderer/rendering_method.mobile="gl_compatibility"
+textures/vram_compression/import_etc2_astc=true

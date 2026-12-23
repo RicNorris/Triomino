@@ -3,6 +3,8 @@ extends SceneTree
 const MainScene := preload("res://scenes/main.tscn")
 const LobbyCodeScript := preload("res://scripts/lobby_code.gd")
 
+const PIECES_FOR_TWO_PLAYERS := 9
+
 
 func _init() -> void:
 	_run.call_deferred()
@@ -15,8 +17,8 @@ func _run() -> void:
 	root.add_child(main)
 	await process_frame
 	main.network_port = 29745
-	main.name_edit.text = "Guest"
-	main.lobby_code_edit.text = LobbyCodeScript.encode("127.0.0.1", main.network_port)
+	main.menus.name_edit.text = "Guest"
+	main.menus.lobby_code_edit.text = LobbyCodeScript.encode("127.0.0.1", main.network_port)
 	main._join_lobby()
 	if not await _wait_until(func() -> bool: return main.state.players.size() == 2):
 		_fail("Client did not receive the two-player lobby")
@@ -28,14 +30,14 @@ func _run() -> void:
 		_fail("Client did not receive the round start")
 		return
 	var local_peer_id: int = main.multiplayer.get_unique_id()
-	if main.state.player_tray_piece_ids[local_peer_id].size() != main.dealer.pieces_per_player:
+	if main.state.player_tray_piece_ids[local_peer_id].size() != PIECES_FOR_TWO_PLAYERS:
 		_fail("Client did not receive the configured number of pieces")
 		return
 	var visible_piece_count := 0
 	for piece_id in main.tray_pieces:
 		if main.tray_pieces[piece_id].visible:
 			visible_piece_count += 1
-	if visible_piece_count != main.dealer.pieces_per_player:
+	if visible_piece_count != PIECES_FOR_TWO_PLAYERS:
 		_fail("Client should see only its configured tray pieces")
 		return
 	if not await _wait_until(func() -> bool: return main.board.placed_pieces.size() == 1):
@@ -59,8 +61,7 @@ func _run() -> void:
 	main._on_board_placement_requested(
 		legal_move.piece_id,
 		legal_move.numbers,
-		legal_move.center_offset,
-		legal_move.rotation
+		legal_move.cell
 	)
 	if not await _wait_until(func() -> bool: return main.board.placed_pieces.size() == 2):
 		_fail("The guest could not place its own copy of the same piece")
@@ -87,18 +88,9 @@ func _find_legal_move(main: Variant, peer_id: int) -> Dictionary:
 	for piece_id in main.state.player_tray_piece_ids[peer_id]:
 		var numbers: Array[int] = main.PieceCatalogScript.typed_numbers(main.piece_definitions[piece_id])
 		for number_rotation in 3:
-			for placed in main.board.placed_pieces:
-				for edge_index in 3:
-					var candidate: Dictionary = main.board._candidate_across_edge(placed, edge_index)
-					if not main.board._position_is_free(candidate.center):
-						continue
-					if main.board._candidate_is_legal(candidate, numbers):
-						return {
-							"piece_id": piece_id,
-							"numbers": numbers.duplicate(),
-							"center_offset": candidate.center - main.board.size * 0.5,
-							"rotation": candidate.rotation
-						}
+			for cell in main.board.grid.open_cells():
+				if main.board.grid.is_legal(cell, numbers):
+					return {"piece_id": piece_id, "numbers": numbers.duplicate(), "cell": cell}
 			numbers = [numbers[1], numbers[2], numbers[0]]
 	return {}
 
