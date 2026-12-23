@@ -8,6 +8,7 @@ const PieceScene := preload("res://scripts/triomino_piece.gd")
 const LobbyCodeScript := preload("res://scripts/lobby_code.gd")
 const PieceCatalogScript := preload("res://scripts/piece_catalog.gd")
 const GameStateScript := preload("res://scripts/game_state.gd")
+const BACK_REPEAT_MSEC := 250
 
 const TRAY_TILE_SIDE := 100.0
 const MAX_PIECE_NUMBER := 5
@@ -32,7 +33,7 @@ var menus: TriominoMenus
 var tutorial: TriominoTutorial
 ## Keeps every screen clear of camera holes and rounded corners.
 var safe_area := MarginContainer.new()
-var last_back_frame := -1
+var last_back_msec := -BACK_REPEAT_MSEC
 var layout_queued := false
 var game_event_queue: Array[Dictionary] = []
 var game_event_active := false
@@ -191,9 +192,9 @@ func _queue_layout() -> void:
 
 
 func _notification(what: int) -> void:
-	# Godot on Android reports one press of Back twice in the same frame.
-	if what == NOTIFICATION_WM_GO_BACK_REQUEST and last_back_frame != Engine.get_process_frames():
-		last_back_frame = Engine.get_process_frames()
+	# Godot on Android reports one press of Back twice, sometimes a frame apart.
+	if what == NOTIFICATION_WM_GO_BACK_REQUEST and Time.get_ticks_msec() - last_back_msec >= BACK_REPEAT_MSEC:
+		last_back_msec = Time.get_ticks_msec()
 		_go_back()
 
 

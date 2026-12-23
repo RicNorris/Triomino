@@ -407,6 +407,12 @@ func _build_settings() -> void:
 		fullscreen_button.pressed.connect(toggle_fullscreen)
 		_let_scroll(fullscreen_button)
 		column.add_child(fullscreen_button)
+	var privacy_url: String = ProjectSettings.get_setting("triomino/privacy_url", "")
+	if not privacy_url.is_empty():
+		var privacy_button := TriominoStyle.quiet_button("Privacy policy")
+		privacy_button.pressed.connect(func() -> void: OS.shell_open(privacy_url))
+		_let_scroll(privacy_button)
+		column.add_child(privacy_button)
 	if OS.is_debug_build():
 		# Only for trying the game against a test server.
 		var server_label := TriominoStyle.label("Test server", 17, TriominoStyle.SUN)

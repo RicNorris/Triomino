@@ -80,6 +80,27 @@ Needs the Godot 4.7.1 export templates, the Android SDK and Java 17 or newer.
 godot --headless --path . --export-debug "Android test" builds/tresquina-test.apk
 ```
 
+## Build for Google Play
+
+Run these in PowerShell in the project folder. The first one is needed only once.
+
+```powershell
+tools/build_play.ps1 -NewKey
+```
+
+```powershell
+tools/build_play.ps1
+```
+
+The first makes the upload key, `tresquina-key\upload.jks` in your user folder. It proves
+to Google that an update comes from you. **Never share it or put it in the project**, and
+keep a second copy of the file and its password. If it is lost, Google can replace it on
+request, because Google holds the key that signs the app players receive.
+
+The second makes `builds/tresquina.aab`, the file to upload. Before every new upload,
+raise `version/code` in the "Google Play" part of `export_presets.cfg`. The first build
+puts Godot's Android project in `android/` (not in git) and downloads build tools.
+
 ## Test multiplayer on one computer
 
 1. Run two copies of the game. In the Godot editor, use **Run Multiple Instances**

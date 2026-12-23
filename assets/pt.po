@@ -160,6 +160,9 @@ msgstr "Ligado"
 msgid "Off"
 msgstr "Desligado"
 
+msgid "Privacy policy"
+msgstr "Política de privacidade"
+
 msgid "Screen"
 msgstr "Ecrã"
 

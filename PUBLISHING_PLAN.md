@@ -125,7 +125,8 @@ worth reconsidering if we later want leagues, friends lists and chat.
 
 Done: export templates, app icon, and a signed test build (`builds/tresquina-test.apk`)
 that targets API 36 and passes the 16 KB page checks. Still to do: run it on a real
-phone, then the upload key and app bundle.
+phone. The app bundle builds with `tools/build_play.ps1` (README) and was checked with a
+throwaway key; the owner made the real upload key on 23 December 2026.
 
 
 - Install export templates, create the signing key, and build the app bundle.
@@ -232,7 +233,8 @@ confirm when buying: Play developer account $25 once, a domain around EUR 10-15 
 Phases 1 to 4 are built. Order for the rest, agreed on 23 December 2026:
 
 1. **A.** Upload key and app bundle. Meanwhile the owner opens the Play account.
-2. **B.** Privacy policy and store page, in Portuguese and English.
+2. **B.** Privacy policy and store page, in Portuguese and English. Drafts, pictures and
+   form answers are in `store/`.
 3. **C.** The 14-day test with 12 people, without ads.
 4. **D.** During that test: ads with the European consent screen, then the "remove ads"
    purchase, sent to the same testers as updates.

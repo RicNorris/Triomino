@@ -67,11 +67,11 @@ func _run() -> void:
 	_main.hud.fit_button.pressed.emit()
 	_expect(not _main.hud.fit_button.visible, "Fit should go away once used")
 
-	# Android reports each press of Back twice in one frame.
-	_press_back()
+	# Android reports each press of Back twice, sometimes a frame apart.
+	await _press_back()
 	_expect(_main.menus.current() == "pause", "Back should pause the match")
-	await process_frame
-	_press_back()
+	await create_timer(0.3).timeout
+	await _press_back()
 	_expect(_main.menus.current() == "", "Back should close the pause menu")
 
 	_main._leave_lobby()
@@ -86,6 +86,7 @@ func _run() -> void:
 func _press_back() -> void:
 	for report in 2:
 		_main.notification(Node.NOTIFICATION_WM_GO_BACK_REQUEST)
+		await process_frame
 
 
 func _mouse_button(at: Vector2, pressed: bool) -> void:
